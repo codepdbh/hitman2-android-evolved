@@ -614,7 +614,12 @@ static void fetch(const ArrayPtr *a, uint32_t index, float *out, int maxc, int n
 {
     int ts = type_size(a->type), stride = a->stride ? a->stride : a->size * ts;
     uint32_t p = a->ptr + (uint32_t)index * (uint32_t)stride;
-    for (int i = 0; i < a->size && i < maxc; i++) out[i] = component(a->type, p + (uint32_t)(i * ts), normalized);
+    int n = a->size < maxc ? a->size : maxc;
+    /* fast paths for the formats the renderer uses (float positions/normals/texcoords, normalized byte colours):
+     * the same values as component(), without a type switch per component */
+    if (a->type == 0x1406) { memcpy(out, guest_ptr(p), (size_t)n * 4); return; }
+    if (a->type == 0x1401 && normalized) { const uint8_t *b = (const uint8_t *)guest_ptr(p); for (int i = 0; i < n; i++) out[i] = b[i] / 255.0f; return; }
+    for (int i = 0; i < n; i++) out[i] = component(a->type, p + (uint32_t)(i * ts), normalized);
 }
 
 static uint32_t gl_EnableClientState(CPU *c, const uint32_t *args)
@@ -669,19 +674,19 @@ static uint32_t gl_DrawElements(CPU *c, const uint32_t *args)
     if (g_in_begin) { set_error(GL_INVALID_OPERATION, "glDrawElements between glBegin/glEnd"); return 0; }
     if (!count || !g_vtx.enabled) return 0;
     uint32_t lo = 0xFFFFFFFFu, hi = 0;
-    uint32_t *seq = (uint32_t *)malloc((size_t)count * 4);
-    if (!seq) return 0;
+    static uint32_t *seq_buf; static size_t seq_cap;                 /* reused: no allocation per draw */
+    if ((size_t)count > seq_cap) { free(seq_buf); seq_cap = (size_t)count * 2; seq_buf = (uint32_t *)malloc(seq_cap * 4); if (!seq_buf) { seq_cap = 0; return 0; } }
+    uint32_t *seq = seq_buf;
     for (int32_t i = 0; i < count; i++) {
         uint32_t v = type == 0x1401 ? rd8(ip + (uint32_t)i) : type == 0x1403 ? rd16(ip + 2u * (uint32_t)i) : rd32(ip + 4u * (uint32_t)i);
         seq[i] = v; if (v < lo) lo = v; if (v > hi) hi = v;
     }
-    if (hi - lo > 4u * 1024u * 1024u) { free(seq); h2_guest_stop(H2_STOP_UNIMPLEMENTED_IMPORT, "glDrawElements index range %u..%u is implausible", lo, hi); }
+    if (hi - lo > 4u * 1024u * 1024u) { h2_guest_stop(H2_STOP_UNIMPLEMENTED_IMPORT, "glDrawElements index range %u..%u is implausible", lo, hi); }
     unsigned nv = hi - lo + 1;
     H2GLVertex *vb = vtx_buf(nv);
     for (unsigned i = 0; i < nv; i++) gather_vertex(&vb[i], lo + i);
     for (int32_t i = 0; i < count; i++) seq[i] -= lo;
     submit(mode, vb, nv, seq, (unsigned)count);
-    free(seq);
     return 0;
 }
 
