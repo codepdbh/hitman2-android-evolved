@@ -41,6 +41,11 @@ static EGLint g_present_error;
 static GLuint g_scene_fbo;                    /* see "scene framebuffer" below */
 static int g_use_fbo, g_present_w, g_present_h;
 static void create_scene_fbo(int w, int h);
+static GLuint g_cur_bound[2];                 /* texture-unit cache (see invalidate_gl_caches) */
+static void active_unit(GLenum u);
+static void invalidate_gl_caches(void);
+static int g_state_valid;
+static uint32_t g_applied[H2GL_MAX_TEXTURES][4];     /* min, mag, wrap s, wrap t last set on each GL texture (0 = unknown) */
 static void *g_native_window;
 static int g_w, g_h;
 static uint64_t g_frame;
@@ -324,7 +329,7 @@ static unsigned char g_has_levels[H2GL_MAX_TEXTURES];      /* bit mask of upload
 static void gb_tex_image(uint32_t id, int level, int w, int h, const uint8_t *rgba)
 {
     if (id >= H2GL_MAX_TEXTURES) id = 0;
-    glBindTexture(GL_TEXTURE_2D, tex_obj(id));
+    active_unit(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex_obj(id)); g_cur_bound[0] = g_tex[id];
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glTexImage2D(GL_TEXTURE_2D, level, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
     if (level < 8) g_has_levels[id] |= (unsigned char)(1u << level);
@@ -332,7 +337,7 @@ static void gb_tex_image(uint32_t id, int level, int w, int h, const uint8_t *rg
 static void gb_tex_subimage(uint32_t id, int level, int x, int y, int w, int h, const uint8_t *rgba)
 {
     if (id >= H2GL_MAX_TEXTURES) id = 0;
-    glBindTexture(GL_TEXTURE_2D, tex_obj(id));
+    active_unit(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex_obj(id)); g_cur_bound[0] = g_tex[id];
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glTexSubImage2D(GL_TEXTURE_2D, level, x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
 }
@@ -351,37 +356,51 @@ static void gb_tex_delete(uint32_t id)
 {
     if (id == 0 || id >= H2GL_MAX_TEXTURES || !g_tex[id]) return;
     glDeleteTextures(1, &g_tex[id]); g_tex[id] = 0; g_has_levels[id] = 0;
+    memset(g_applied[id], 0, sizeof g_applied[id]); g_cur_bound[0] = g_cur_bound[1] = 0;
 }
 
 /* Bind a guest texture on a GL unit with its sampler parameters; a mipmapped filter without a level chain
  * degrades to its non-mipmapped equivalent (same visual intent, complete texture). */
 static void bind_unit(int unit, uint32_t id)
 {
-    glActiveTexture(GL_TEXTURE0 + (GLenum)unit);
-    glBindTexture(GL_TEXTURE_2D, tex_obj(id));
+    if (id >= H2GL_MAX_TEXTURES) id = 0;
+    GLuint t = tex_obj(id);
+    active_unit(GL_TEXTURE0 + (GLenum)unit);
+    if (g_cur_bound[unit] != t) { glBindTexture(GL_TEXTURE_2D, t); g_cur_bound[unit] = t; }
     uint32_t mn = g_tex_min[id];
     if (g_has_levels[id] == 1u || g_has_levels[id] == 0u) {
         if (mn == GL_NEAREST_MIPMAP_NEAREST || mn == GL_NEAREST_MIPMAP_LINEAR) mn = GL_NEAREST;
         else if (mn == GL_LINEAR_MIPMAP_NEAREST || mn == GL_LINEAR_MIPMAP_LINEAR) mn = GL_LINEAR;
     }
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (GLint)mn);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLint)g_tex_mag[id]);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (GLint)wrap_of(g_tex_wrap_s[id]));
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (GLint)wrap_of(g_tex_wrap_t[id]));
+    uint32_t want[4] = { mn, g_tex_mag[id], wrap_of(g_tex_wrap_s[id]), wrap_of(g_tex_wrap_t[id]) };
+    static const GLenum pn[4] = { GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T };
+    for (int k = 0; k < 4; k++) if (g_applied[id][k] != want[k]) { glTexParameteri(GL_TEXTURE_2D, pn[k], (GLint)want[k]); g_applied[id][k] = want[k]; }
 }
 
 /* ---------------- state ---------------- */
 static void warn_once(int *flag, const char *what) { if (!*flag) { *flag = 1; H2_WARN(H2_LOG_GRAPHICS, "GLES backend: %s is not implemented (ignored)", what); } }
 
+static struct {
+    int vp[4], sc[4], scissor, depth, depth_mask, cull, blend; GLenum depth_func, cull_mode, bsrc, bdst, beq;
+} g_fs;
 static void apply_fixed_state(const H2GLState *s)
 {
     static int w_poly, w_flat;
-    glViewport(s->viewport[0], s->viewport[1], s->viewport[2], s->viewport[3]);
-    if (s->scissor_test) { glEnable(GL_SCISSOR_TEST); glScissor(s->scissor[0], s->scissor[1], s->scissor[2], s->scissor[3]); } else glDisable(GL_SCISSOR_TEST);
-    if (s->depth_test) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
-    glDepthFunc((GLenum)s->depth_func); glDepthMask(s->depth_mask ? GL_TRUE : GL_FALSE);
-    if (s->cull_face) { glEnable(GL_CULL_FACE); glCullFace((GLenum)s->cull_mode); } else glDisable(GL_CULL_FACE);
-    if (s->blend) { glEnable(GL_BLEND); glBlendFunc((GLenum)s->blend_src, (GLenum)s->blend_dst); glBlendEquation((GLenum)s->blend_equation); } else glDisable(GL_BLEND);
+    int all = !g_state_valid;
+    if (all || memcmp(g_fs.vp, s->viewport, sizeof g_fs.vp)) { glViewport(s->viewport[0], s->viewport[1], s->viewport[2], s->viewport[3]); memcpy(g_fs.vp, s->viewport, sizeof g_fs.vp); }
+    if (all || g_fs.scissor != s->scissor_test) { if (s->scissor_test) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST); g_fs.scissor = s->scissor_test; }
+    if (s->scissor_test && (all || memcmp(g_fs.sc, s->scissor, sizeof g_fs.sc))) { glScissor(s->scissor[0], s->scissor[1], s->scissor[2], s->scissor[3]); memcpy(g_fs.sc, s->scissor, sizeof g_fs.sc); }
+    if (all || g_fs.depth != s->depth_test) { if (s->depth_test) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST); g_fs.depth = s->depth_test; }
+    if (all || g_fs.depth_func != (GLenum)s->depth_func) { glDepthFunc((GLenum)s->depth_func); g_fs.depth_func = (GLenum)s->depth_func; }
+    if (all || g_fs.depth_mask != s->depth_mask) { glDepthMask(s->depth_mask ? GL_TRUE : GL_FALSE); g_fs.depth_mask = s->depth_mask; }
+    if (all || g_fs.cull != s->cull_face) { if (s->cull_face) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE); g_fs.cull = s->cull_face; }
+    if (s->cull_face && (all || g_fs.cull_mode != (GLenum)s->cull_mode)) { glCullFace((GLenum)s->cull_mode); g_fs.cull_mode = (GLenum)s->cull_mode; }
+    if (all || g_fs.blend != s->blend) { if (s->blend) glEnable(GL_BLEND); else glDisable(GL_BLEND); g_fs.blend = s->blend; }
+    if (s->blend && (all || g_fs.bsrc != (GLenum)s->blend_src || g_fs.bdst != (GLenum)s->blend_dst)) {
+        glBlendFunc((GLenum)s->blend_src, (GLenum)s->blend_dst); g_fs.bsrc = (GLenum)s->blend_src; g_fs.bdst = (GLenum)s->blend_dst;
+    }
+    if (s->blend && (all || g_fs.beq != (GLenum)s->blend_equation)) { glBlendEquation((GLenum)s->blend_equation); g_fs.beq = (GLenum)s->blend_equation; }
+    g_state_valid = 1;
     if (s->polygon_mode != 0x1B02 /* GL_FILL */) warn_once(&w_poly, "glPolygonMode other than FILL");
     if (s->shade_model == 0x1D00) warn_once(&w_flat, "GL_FLAT shading (drawn smooth)");
 }
@@ -404,22 +423,50 @@ static void mat3_normal(const H2Mat4 *mv, float out[9])
     out[6] = inv20; out[7] = inv21; out[8] = inv22;
 }
 
+/* Uniform cache: a value is sent to the driver only when it differs from what the program already holds. Each GL
+ * call costs microseconds on a phone and the game makes hundreds of draws per frame with mostly unchanged state. */
+static unsigned char g_ucache[uCOUNT][512];
+static int g_ulen[uCOUNT];
+static int uchanged(int k, const void *data, int len)
+{
+    if (g_ulen[k] == len && memcmp(g_ucache[k], data, (size_t)len) == 0) return 0;
+    memcpy(g_ucache[k], data, (size_t)len); g_ulen[k] = len;
+    return 1;
+}
+static void u1i(int k, GLint v) { if (uchanged(k, &v, 4)) glUniform1i(U[k], v); }
+static void u1f(int k, GLfloat v) { if (uchanged(k, &v, 4)) glUniform1f(U[k], v); }
+static void u1iv(int k, int n, const GLint *p) { if (uchanged(k, p, 4 * n)) glUniform1iv(U[k], n, p); }
+static void u3fv(int k, int n, const GLfloat *p) { if (uchanged(k, p, 12 * n)) glUniform3fv(U[k], n, p); }
+static void u4fv(int k, int n, const GLfloat *p) { if (uchanged(k, p, 16 * n)) glUniform4fv(U[k], n, p); }
+static void u4iv(int k, const GLint *p) { if (uchanged(k, p, 16)) glUniform4iv(U[k], 1, p); }
+static void um3(int k, const GLfloat *p) { if (uchanged(k, p, 36)) glUniformMatrix3fv(U[k], 1, GL_FALSE, p); }
+static void um4(int k, const GLfloat *p) { if (uchanged(k, p, 64)) glUniformMatrix4fv(U[k], 1, GL_FALSE, p); }
+
+/* Program / texture-unit / fixed-state caches; post_pass() and window changes invalidate them. */
+static GLuint g_cur_prog;
+static GLenum g_cur_active = 0;
+static GLuint g_cur_bound[2];
+static int g_state_valid;
+static void use_program(GLuint p) { if (g_cur_prog != p) { glUseProgram(p); g_cur_prog = p; } }
+static void active_unit(GLenum u) { if (g_cur_active != u) { glActiveTexture(u); g_cur_active = u; } }
+static void invalidate_gl_caches(void) { g_cur_prog = 0; g_cur_active = 0; g_cur_bound[0] = g_cur_bound[1] = 0; g_state_valid = 0; }
+
 static void upload_uniforms(const H2GLState *s)
 {
     static int w_blend, w_ts;
-    glUseProgram(g_prog);
-    glUniformMatrix4fv(U[uMV], 1, GL_FALSE, s->modelview.m);
-    glUniformMatrix4fv(U[uPROJ], 1, GL_FALSE, s->projection.m);
-    glUniformMatrix4fv(U[uTEXM0], 1, GL_FALSE, s->tex[0].matrix.m);
-    glUniformMatrix4fv(U[uTEXM1], 1, GL_FALSE, s->tex[1].matrix.m);
+    use_program(g_prog);
+    um4(uMV, s->modelview.m);
+    um4(uPROJ, s->projection.m);
+    um4(uTEXM0, s->tex[0].matrix.m);
+    um4(uTEXM1, s->tex[1].matrix.m);
     float nm[9]; mat3_normal(&s->modelview, nm);
-    glUniformMatrix3fv(U[uNMAT], 1, GL_FALSE, nm);
-    glUniform1i(U[uLIGHTING], s->lighting); glUniform1i(U[uNORMALIZE], s->normalize);
-    glUniform1i(U[uCM], s->color_material); glUniform1i(U[uCMMODE], (GLint)s->color_material_mode);
-    glUniform4fv(U[uLMODEL], 1, s->light_model_ambient);
+    um3(uNMAT, nm);
+    u1i(uLIGHTING, s->lighting); u1i(uNORMALIZE, s->normalize);
+    u1i(uCM, s->color_material); u1i(uCMMODE, (GLint)s->color_material_mode);
+    u4fv(uLMODEL, 1, s->light_model_ambient);
     const H2GLMaterial *m = &s->material_front;
-    glUniform4fv(U[uMAMB], 1, m->ambient); glUniform4fv(U[uMDIF], 1, m->diffuse); glUniform4fv(U[uMSPEC], 1, m->specular);
-    glUniform4fv(U[uMEMI], 1, m->emission); glUniform1f(U[uMSHIN], m->shininess);
+    u4fv(uMAMB, 1, m->ambient); u4fv(uMDIF, 1, m->diffuse); u4fv(uMSPEC, 1, m->specular);
+    u4fv(uMEMI, 1, m->emission); u1f(uMSHIN, m->shininess);
     GLint on[8]; float amb[32], dif[32], spec[32], pos[32], sp[32], sdir[24], att[24];
     for (int i = 0; i < 8; i++) {
         const H2GLLight *l = &s->light[i];
@@ -430,26 +477,26 @@ static void upload_uniforms(const H2GLState *s)
         memcpy(sdir + 3 * i, l->spot_dir, 12);
         att[3 * i] = l->att_const; att[3 * i + 1] = l->att_linear; att[3 * i + 2] = l->att_quad;
     }
-    glUniform1iv(U[uLON], 8, on); glUniform4fv(U[uLAMB], 8, amb); glUniform4fv(U[uLDIF], 8, dif); glUniform4fv(U[uLSPEC], 8, spec);
-    glUniform4fv(U[uLPOS], 8, pos); glUniform4fv(U[uLSP], 8, sp); glUniform3fv(U[uLSDIR], 8, sdir); glUniform3fv(U[uLATT], 8, att);
+    u1iv(uLON, 8, on); u4fv(uLAMB, 8, amb); u4fv(uLDIF, 8, dif); u4fv(uLSPEC, 8, spec);
+    u4fv(uLPOS, 8, pos); u4fv(uLSP, 8, sp); u3fv(uLSDIR, 8, sdir); u3fv(uLATT, 8, att);
     for (int u = 0; u < 2; u++) {
         GLint tg[4];
         for (int k = 0; k < 4; k++) {
             uint32_t mode = s->tex[u].gen_mode[k];
             tg[k] = !s->tex[u].gen_enabled[k] ? 0 : mode == 0x2401 ? 1 : mode == 0x2400 ? 2 : mode == 0x2402 ? 3 : 0;
         }
-        glUniform4iv(U[u ? uTG1 : uTG0], 1, tg);
-        glUniform1i(U[u ? uTEXON1 : uTEXON0], s->tex[u].enabled);
+        u4iv(u ? uTG1 : uTG0, tg);
+        u1i(u ? uTEXON1 : uTEXON0, s->tex[u].enabled);
         uint32_t env = s->tex[u].env_mode;
         if (env == 0x0BE2) { warn_once(&w_blend, "GL_BLEND texture environment (drawn as MODULATE)"); env = 0x2100; }
-        glUniform1i(U[u ? uENV1 : uENV0], (GLint)env);
-        glUniform1i(U[u ? uTEX1 : uTEX0], u);
+        u1i(u ? uENV1 : uENV0, (GLint)env);
+        u1i(u ? uTEX1 : uTEX0, u);
         (void)w_ts;
     }
-    glUniform1i(U[uFOG], s->fog); glUniform1i(U[uFOGMODE], (GLint)s->fog_mode);
-    glUniform1f(U[uFDENS], s->fog_density); glUniform1f(U[uFSTART], s->fog_start); glUniform1f(U[uFEND], s->fog_end);
-    glUniform4fv(U[uFOGCOL], 1, s->fog_color);
-    glUniform1i(U[uATEST], s->alpha_test); glUniform1i(U[uAFUNC], (GLint)s->alpha_func); glUniform1f(U[uAREF], s->alpha_ref);
+    u1i(uFOG, s->fog); u1i(uFOGMODE, (GLint)s->fog_mode);
+    u1f(uFDENS, s->fog_density); u1f(uFSTART, s->fog_start); u1f(uFEND, s->fog_end);
+    u4fv(uFOGCOL, 1, s->fog_color);
+    u1i(uATEST, s->alpha_test); u1i(uAFUNC, (GLint)s->alpha_func); u1f(uAREF, s->alpha_ref);
 }
 
 /* ---------------- backend functions ---------------- */
@@ -668,7 +715,13 @@ static void post_pass(void)
     glBindVertexArray(g_post_vao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glBindVertexArray(g_vao);
+    invalidate_gl_caches();
 }
+
+/* Where a frame's time goes: inside this backend (GL calls on the CPU), in eglSwapBuffers (waiting for the GPU /
+ * display), and everything else (the recompiled game itself). Reported every 10 s with the frame rate. */
+static uint64_t g_prof_draw_ns, g_prof_swap_ns, g_prof_draws, g_prof_verts, g_prof_state_ns, g_prof_upload_ns, g_prof_drawcall_ns;
+static uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 
 static void report_fps(void)
 {
@@ -678,7 +731,13 @@ static void report_fps(void)
     if (!t0.tv_sec && !t0.tv_nsec) { t0 = t; f0 = g_frame; return; }
     double dt = (double)(t.tv_sec - t0.tv_sec) + (double)(t.tv_nsec - t0.tv_nsec) / 1e9;
     if (dt >= 10.0) {
-        H2_INFO(H2_LOG_GRAPHICS, "frame rate: %.1f fps over %.1f s (%llu frames)", (double)(g_frame - f0) / dt, dt, (unsigned long long)(g_frame - f0));
+        uint64_t n = g_frame - f0 ? g_frame - f0 : 1;
+        double frame_ms = dt * 1000.0 / (double)n, draw_ms = (double)g_prof_draw_ns / 1e6 / (double)n, swap_ms = (double)g_prof_swap_ns / 1e6 / (double)n;
+        H2_INFO(H2_LOG_GRAPHICS, "frame rate: %.1f fps over %.1f s (%llu frames) | per frame: %.1f ms = game %.1f + GL calls %.1f + swap %.1f | %llu draws, %llu vertices | GL split: state+uniforms %.1f, uploads %.1f, draw calls %.1f ms",
+                (double)(g_frame - f0) / dt, dt, (unsigned long long)(g_frame - f0), frame_ms, frame_ms - draw_ms - swap_ms, draw_ms, swap_ms,
+                (unsigned long long)(g_prof_draws / n), (unsigned long long)(g_prof_verts / n), (double)g_prof_state_ns / 1e6 / (double)n, (double)g_prof_upload_ns / 1e6 / (double)n, (double)g_prof_drawcall_ns / 1e6 / (double)n);
+        g_prof_state_ns = g_prof_upload_ns = g_prof_drawcall_ns = 0;
+        g_prof_draw_ns = g_prof_swap_ns = g_prof_draws = g_prof_verts = 0;
         t0 = t; f0 = g_frame;
     }
 }
@@ -697,7 +756,10 @@ static void gb_present(void)
         const GLenum discard[2] = { GL_DEPTH, GL_STENCIL };
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, discard);
     }
-    if (!eglSwapBuffers(g_dpy, g_surf)) {
+    uint64_t ts = now_ns();
+    int swapped = eglSwapBuffers(g_dpy, g_surf);
+    g_prof_swap_ns += now_ns() - ts;
+    if (!swapped) {
         g_present_error = eglGetError();
         H2_ERROR(H2_LOG_GRAPHICS, "eglSwapBuffers failed: 0x%X", g_present_error);
     }
@@ -715,25 +777,54 @@ static void gb_clear(uint32_t mask, const float color[4], double depth, int sten
     if (m) glClear(m);
 }
 
+static void gb_draw_impl(const H2GLState *s, H2GLPrim prim, const H2GLVertex *v, unsigned nverts, const uint32_t *idx, unsigned nidx);
 static void gb_draw(const H2GLState *s, H2GLPrim prim, const H2GLVertex *v, unsigned nverts, const uint32_t *idx, unsigned nidx)
 {
+    uint64_t t = now_ns();
+    gb_draw_impl(s, prim, v, nverts, idx, nidx);
+    g_prof_draw_ns += now_ns() - t; g_prof_draws++; g_prof_verts += nverts;
+}
+#define H2_POOL 4096u
+static GLuint g_pool_vb[H2_POOL], g_pool_ib[H2_POOL];
+static uint32_t g_pool_vcap[H2_POOL], g_pool_icap[H2_POOL];
+static unsigned g_pool_next;
+static void gb_draw_impl(const H2GLState *s, H2GLPrim prim, const H2GLVertex *v, unsigned nverts, const uint32_t *idx, unsigned nidx)
+{
     g_draws_this_frame++;
+    uint64_t t0 = now_ns();
     if (nverts <= 8) note_small_draw(s, v, nverts);
     apply_fixed_state(s);
     upload_uniforms(s);
     for (int u = 0; u < 2; u++) if (s->tex[u].enabled) bind_unit(u, s->tex[u].bound);
-    glActiveTexture(GL_TEXTURE0);
+    /* Vertex streaming through a pool of buffers used in rotation. Each buffer is reused only after ~4096 draws
+     * (several frames), when the GPU has finished with it, so glBufferSubData neither stalls nor allocates.
+     * Measured on the S25 (mission 2, ~600 draws per frame): two glBufferData per draw cost ~45 us (27 ms per frame);
+     * client-side arrays were slower; one big ring buffer with glBufferSubData / unsynchronized mapping stalled. */
+    uint64_t t1 = now_ns(); g_prof_state_ns += t1 - t0;
+    unsigned k = g_pool_next++ % H2_POOL;
+    if (!g_pool_vb[k]) { glGenBuffers(1, &g_pool_vb[k]); glGenBuffers(1, &g_pool_ib[k]); }
     glBindVertexArray(g_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)nverts * sizeof(H2GLVertex)), v, GL_STREAM_DRAW);
-    GLenum mode = prim == H2GL_POINTS ? GL_POINTS : prim == H2GL_LINES ? GL_LINES : GL_TRIANGLES;
+    glBindBuffer(GL_ARRAY_BUFFER, g_pool_vb[k]);
+    uint32_t vbytes = nverts * (uint32_t)sizeof(H2GLVertex);
+    if (vbytes > g_pool_vcap[k]) { uint32_t cap = 4096; while (cap < vbytes) cap <<= 1; glBufferData(GL_ARRAY_BUFFER, cap, 0, GL_DYNAMIC_DRAW); g_pool_vcap[k] = cap; }
+    glBufferSubData(GL_ARRAY_BUFFER, 0, vbytes, v);
+    const GLsizei stride = sizeof(H2GLVertex);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, stride, (void *)offsetof(H2GLVertex, pos));
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, (void *)offsetof(H2GLVertex, normal));
+    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, (void *)offsetof(H2GLVertex, color));
+    glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, stride, (void *)offsetof(H2GLVertex, tc[0]));
+    glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, stride, (void *)offsetof(H2GLVertex, tc[1]));
     if (idx) {
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g_ebo);
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)((size_t)nidx * 4), idx, GL_STREAM_DRAW);
-        glDrawElements(mode, (GLsizei)nidx, GL_UNSIGNED_INT, 0);
-    } else {
-        glDrawArrays(mode, 0, (GLsizei)nverts);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g_pool_ib[k]);
+        uint32_t ibytes = nidx * 4u;
+        if (ibytes > g_pool_icap[k]) { uint32_t cap = 2048; while (cap < ibytes) cap <<= 1; glBufferData(GL_ELEMENT_ARRAY_BUFFER, cap, 0, GL_DYNAMIC_DRAW); g_pool_icap[k] = cap; }
+        glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, ibytes, idx);
     }
+    uint64_t t2 = now_ns(); g_prof_upload_ns += t2 - t1;
+    GLenum mode = prim == H2GL_POINTS ? GL_POINTS : prim == H2GL_LINES ? GL_LINES : GL_TRIANGLES;
+    if (idx) glDrawElements(mode, (GLsizei)nidx, GL_UNSIGNED_INT, 0);
+    else glDrawArrays(mode, 0, (GLsizei)nverts);
+    g_prof_drawcall_ns += now_ns() - t2;
 }
 
 static void gb_draw_pixels(const H2GLState *s, int x, int y, int w, int h, const uint8_t *rgba)

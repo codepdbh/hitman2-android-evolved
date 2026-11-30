@@ -54,7 +54,7 @@ if(H2_LIFTED AND EXISTS "${H2_ROOT}/recomp/generated/funcs_all.h")
         ${H2_LIFTED})
     target_include_directories(h2game PRIVATE "${H2_ROOT}/runtime" "${H2_ROOT}/platform" "${H2_ROOT}/input" "${H2_ROOT}/audio"
                                "${H2_ROOT}/renderer" "${H2_ROOT}/recomp/generated" "${H2_GEN_INC}")
-    target_compile_options(h2game PRIVATE -std=c11 -O1 -fno-strict-aliasing -fwrapv -w)
+    target_compile_options(h2game PRIVATE -std=c11 -O2 -fno-strict-aliasing -fwrapv -w)   # -O2: the recompiled game is half of each frame
     target_link_libraries(h2game PRIVATE log m android EGL GLESv3 aaudio)
     target_link_options(h2game PRIVATE "-Wl,-z,max-page-size=16384")
 else()
