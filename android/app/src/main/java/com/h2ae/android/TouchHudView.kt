@@ -79,7 +79,7 @@ class TouchHudView(context: Context) : View(context) {
         Btn("action", "Acción", Kind.HOLD, intArrayOf(E), main = true, fx = 0.77f, fy = 0.87f, size = 72f),
         Btn("crouch", "Agacharse", Kind.HOLD, intArrayOf(LCTRL), main = true, fx = 0.66f, fy = 0.87f, size = 58f),
         Btn("run", "Correr", Kind.HOLD, intArrayOf(LSHIFT), main = false, fx = 0.78f, fy = 0.64f, size = 58f),
-        Btn("inventory", "Inventario", Kind.HOLD, intArrayOf(Q), main = false, fx = 0.90f, fy = 0.46f, size = 54f),
+        Btn("inventory", "Inventario", Kind.HOLD, intArrayOf(Q), main = true, fx = 0.66f, fy = 0.66f, size = 58f),
         Btn("pause", "Pausa", Kind.TAP, intArrayOf(ESC), main = true, fx = 0.955f, fy = 0.10f, size = 48f),
         // in the "..." panel by default (can be pinned to the screen)
         Btn("reload", "Recargar", Kind.TAP, mouse = 1),
@@ -103,6 +103,9 @@ class TouchHudView(context: Context) : View(context) {
 
     private val skipRect = RectF()
     private val gearRect = RectF()
+    private val helpRect = RectF()
+    private val actUpRect = RectF()
+    private val actDownRect = RectF()
     private val moreRect = RectF()
     private val doneRect = RectF()
     private var panelOpen = false
@@ -178,7 +181,7 @@ class TouchHudView(context: Context) : View(context) {
             b.onScreen = prefs.getBoolean("on_${b.name}", b.main)
             b.x = prefs.getFloat("x_${b.name}", b.fx); b.y = prefs.getFloat("y_${b.name}", b.fy)
         }
-        if (prefs.getInt("layout_version", 0) < 2) {
+        if (prefs.getInt("layout_version", 0) < 3) {
             val pinned = buttons.filter { !it.menu && it.onScreen }.map { it.name }.toSet()
             val moved = buttons.any { !it.menu && (it.x != it.fx || it.y != it.fy) }
             if (TouchHudPolicy.migrateDefault(pinned, moved)) {
@@ -191,7 +194,7 @@ class TouchHudView(context: Context) : View(context) {
     private fun saveLayout() {
         val e = prefs.edit()
         e.putFloat("opacity", opacity).putFloat("scale", userScale)
-            .putInt("layout_version", 2).putBoolean("joystick_run", runWithJoystick)
+            .putInt("layout_version", 3).putBoolean("joystick_run", runWithJoystick)
             .putFloat("camera_sensitivity", cameraSensitivity)
         for (b in buttons) if (!b.menu) e.putBoolean("on_${b.name}", b.onScreen).putFloat("x_${b.name}", b.x).putFloat("y_${b.name}", b.y)
         e.apply()
@@ -227,6 +230,7 @@ class TouchHudView(context: Context) : View(context) {
         gearRect.set(m, m, m + gs, m + gs)
         // Keep clear of the original health/suspicion HUD in the top-left of the 16:9 picture.
         moreRect.set(w / 2 - 50 * dp, m, w / 2 + 50 * dp, m + 48 * dp)
+        helpRect.set(moreRect.right + 10 * dp, m, moreRect.right + 58 * dp, m + 48 * dp)
         skipRect.set(w - m - 190 * dp, h - m - 64 * dp, w - m, h - m)
         doneRect.set(w / 2 - 80 * dp, m, w / 2 + 80 * dp, m + 48 * dp)
         // menu layout: bottom-right d-pad + accept
@@ -281,6 +285,24 @@ class TouchHudView(context: Context) : View(context) {
     }
 
     // ---------------- drawing ----------------
+    /** Short caption under a pictogram, so every on-screen control says what it does. */
+    private fun caption(c: Canvas, text: String, r: RectF) {
+        paint.style = Paint.Style.FILL; paint.textAlign = Paint.Align.CENTER; paint.isFakeBoldText = true
+        paint.textSize = 10 * dp
+        val y = r.bottom + 11 * dp
+        paint.color = 0xCC000000.toInt(); c.drawText(text, r.centerX() + dp, y + dp, paint)
+        paint.color = 0xFFF2F2F2.toInt(); c.drawText(text, r.centerX(), y, paint)
+        paint.isFakeBoldText = false; paint.color = 0xFFFFFFFF.toInt(); paint.alpha = (opacity * 255).toInt()
+    }
+
+    /** One line of guidance at the top of the picture while a two-step control is held. */
+    private fun hint(c: Canvas, text: String) {
+        paint.textSize = 14 * dp
+        val tw = paint.measureText(text) + 32 * dp
+        val r = RectF((width - tw) / 2, 76 * dp, (width + tw) / 2, 112 * dp)
+        drawLabel(c, text, r, 0xEE181D20.toInt(), 14 * dp)
+    }
+
     private fun drawLabel(c: Canvas, text: String, r: RectF, bg: Int, size: Float) {
         paint.style = Paint.Style.FILL
         paint.color = bg; paint.alpha = (opacity * 255).toInt().coerceAtLeast(110)
@@ -314,6 +336,7 @@ class TouchHudView(context: Context) : View(context) {
             val img = if (b.pointer >= 0) b.pressed else b.normal
             if (img != null) c.drawBitmap(img, null, rectOf(b), paint)
             else drawLabel(c, b.label, rectOf(b), 0xFF30383D.toInt(), 12 * dp)
+            if (ctx == 3 && b.onScreen && !b.menu && img != null) caption(c, tr(b.label).uppercase(), rectOf(b))
             if (editMode && b === editBtn) {
                 paint.style = Paint.Style.STROKE; paint.strokeWidth = 3 * dp; paint.color = 0xFFFFD040.toInt()
                 c.drawCircle(rectOf(b).centerX(), rectOf(b).centerY(), rectOf(b).width() / 2 + 4 * dp, paint)
@@ -323,10 +346,40 @@ class TouchHudView(context: Context) : View(context) {
         if (editMode) { drawLabel(c, "LISTO", doneRect, 0xFF2E7D32.toInt(), 20 * dp); return }
         if (ctx == 3) {
             drawLabel(c, "⋯ EQUIPO", moreRect, 0xFF202426.toInt(), 14 * dp)
+            drawLabel(c, "?", helpRect, 0xFF202426.toInt(), 20 * dp)
+            buttons.firstOrNull { it.name == "action" && it.pointer >= 0 }?.let { act ->
+                val r = act.rect
+                actUpRect.set(r.left - 4 * dp, r.top - 92 * dp, r.right + 4 * dp, r.top - 50 * dp)
+                actDownRect.set(r.left - 4 * dp, r.top - 46 * dp, r.right + 4 * dp, r.top - 4 * dp)
+                drawLabel(c, "▲", actUpRect, 0xFF8C2525.toInt(), 18 * dp)
+                drawLabel(c, "▼", actDownRect, 0xFF8C2525.toInt(), 18 * dp)
+                hint(c, tr("Elige la acción con ▲ ▼ y suelta ACCIÓN para hacerla"))
+            }
+            if (buttons.any { it.name == "inventory" && it.pointer >= 0 }) hint(c, tr("Mueve el joystick para elegir y suelta INVENTARIO para usarlo"))
             if (joyRunning) drawLabel(c, "CORRER", RectF(joyRect.left, joyRect.top - 28 * dp, joyRect.right, joyRect.top), 0xFF8C2525.toInt(), 12 * dp)
             else if (joyPointer >= 0 && runWithJoystick) drawLabel(c, "ESTIRA PARA CORRER", RectF(joyRect.left - 10 * dp, joyRect.top - 28 * dp, joyRect.right + 10 * dp, joyRect.top), 0xFF202426.toInt(), 10 * dp)
         } else if (ctx == 2) drawLabel(c, "⚙", gearRect, 0xFF202426.toInt(), 22 * dp)
         if (panelOpen) drawPanel(c)
+    }
+
+    private fun showMissionHelp() {
+        releaseAll()
+        AlertDialog.Builder(context).setTitle(tr("Cómo jugar con los controles táctiles"))
+            .setMessage(tr("""MOVERTE: joystick izquierdo. Empújalo más allá del borde hacia delante para correr.
+MIRAR: arrastra el dedo por cualquier zona libre de la pantalla.
+
+ACCIÓN (la mano): abrir puertas, recoger objetos, ponerte un disfraz, usar cosas, hablar. Mantenla pulsada: aparece la lista de acciones del juego; elige con ▲ ▼ y suelta para hacerla. Si no aparece nada, acércate más al objeto o a la persona.
+
+INVENTARIO (el maletín): mantenlo pulsado, mueve el joystick para elegir arma u objeto y suelta para usarlo.
+
+DISPARAR / usar el arma: el punto de mira. AGACHARSE: el muñeco agachado, mientras lo mantienes.
+
+⋯ EQUIPO: todo lo demás por categorías (recargar, armas por tipo, ganzúa, prismáticos, mapa, informe de la misión, cámara, zoom, sigilo…). El MAPA y el INFORME dicen qué hay que hacer y dónde.
+
+PAUSA: menú del juego (guardar, opciones, salir). Guarda desde ahí antes de cerrar la app.
+
+Las letras que menciona el tutorial (W, A, S, D, E, Q, F…) ya están en estos botones: W A S D = joystick, E = ACCIÓN, Q = INVENTARIO, ratón = arrastrar para mirar y el punto de mira para disparar."""))
+            .setPositiveButton(tr("Entendido"), null).show()
     }
 
     private fun drawPanel(c: Canvas) {
@@ -582,6 +635,11 @@ class TouchHudView(context: Context) : View(context) {
                     return true
                 }
                 if (ctx == 2 && gearRect.contains(x, y)) { gearPointer = id; return true }
+                if (ctx == 3 && buttons.any { it.name == "action" && it.pointer >= 0 }) {
+                    if (actUpRect.contains(x, y)) { NativeBridge.inputWheel(120); return true }
+                    if (actDownRect.contains(x, y)) { NativeBridge.inputWheel(-120); return true }
+                }
+                if (ctx == 3 && helpRect.contains(x, y)) { showMissionHelp(); return true }
                 if (ctx == 3 && moreRect.contains(x, y)) { setPanel(true); return true }
                 val b = buttonAt(x, y)
                 if (b != null) { buttonDown(b, id); return true }

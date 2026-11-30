@@ -5,8 +5,11 @@ import kotlin.math.hypot
 /** Android-independent rules shared by rendering, hit testing and headless tests. */
 internal object TouchHudPolicy {
     const val DEFAULT_CAMERA_SENSITIVITY = 3f
-    val compact = setOf("fire", "action", "crouch", "pause")
-    val legacy = compact + setOf("run", "inventory")
+    /** On screen by default. Inventory is included: weapons and mission items are chosen there. */
+    val compact = setOf("fire", "action", "crouch", "inventory", "pause")
+    /** Earlier defaults, migrated to `compact` only when the player never customised them. */
+    val legacy = setOf("fire", "action", "crouch", "pause", "run", "inventory")
+    val previousCompact = setOf("fire", "action", "crouch", "pause")
     val tabs = listOf("Equipo", "Acciones", "Vista")
 
     fun group(name: String): Int = when (name) {
@@ -17,7 +20,7 @@ internal object TouchHudPolicy {
     }
 
     /** Only migrate the untouched old default; never discard a custom arrangement. */
-    fun migrateDefault(pinned: Set<String>, moved: Boolean) = pinned == legacy && !moved
+    fun migrateDefault(pinned: Set<String>, moved: Boolean) = (pinned == legacy || pinned == previousCompact) && !moved
 
     /** Deliberate outer travel, with hysteresis. Walking remains possible near the centre. */
     fun running(dx: Float, dy: Float, wasRunning: Boolean, enabled: Boolean): Boolean =

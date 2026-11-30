@@ -27,9 +27,8 @@ class TouchHudPolicyTest {
     }
 
     @Test fun compactDefaultKeepsEssentialActions() {
-        assertEquals(setOf("fire", "action", "crouch", "pause"), TouchHudPolicy.compact)
+        assertEquals(setOf("fire", "action", "crouch", "inventory", "pause"), TouchHudPolicy.compact)
         assertFalse("run" in TouchHudPolicy.compact)
-        assertFalse("inventory" in TouchHudPolicy.compact)
     }
 
     @Test fun migrationPreservesCustomLayouts() {
@@ -37,6 +36,8 @@ class TouchHudPolicyTest {
         assertFalse(TouchHudPolicy.migrateDefault(TouchHudPolicy.legacy, true))
         assertFalse(TouchHudPolicy.migrateDefault(TouchHudPolicy.legacy + "map", false))
         assertFalse(TouchHudPolicy.migrateDefault(TouchHudPolicy.legacy - "run", false))
+        assertTrue(TouchHudPolicy.migrateDefault(TouchHudPolicy.previousCompact, false))
+        assertFalse(TouchHudPolicy.migrateDefault(TouchHudPolicy.previousCompact, true))
     }
 
     @Test fun runningRequiresDeliberateForwardOvertravel() {
