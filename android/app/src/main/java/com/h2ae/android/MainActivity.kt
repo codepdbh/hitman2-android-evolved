@@ -243,7 +243,7 @@ class MainActivity : Activity() {
         return "Soporte en el juego: implementado (sin probar con un mando real).\n" + if (devices.isEmpty()) "Android no detecta ningún mando conectado." else "Android detecta: ${devices.joinToString { it.name }}.\nMisión: stick izq. = mover, stick der. = cámara, R2/R1 = disparar, L2 = correr, A = acción, B = agacharse, X = recargar, Y = inventario, L1 = sigilo, Start = pausa, Select = mapa. Menús: cruceta, A aceptar, B atrás."
     }
     private val graphicsProfiles = listOf("Automático (recomendado)", "Mali · compatibilidad de 24 bits", "Unisoc · compatibilidad de 16 bits", "Snapdragon / Adreno")
-    private val resolutions = listOf("screen720" to "Ajustada a la pantalla, 720 líneas (sin bordes negros)", "screen900" to "Ajustada a la pantalla, 900 líneas", "800x450" to "800 × 450 (original, más rápido)", "1280x720" to "1280 × 720", "1600x900" to "1600 × 900", "1920x1080" to "1920 × 1080 (más nítido, más GPU)")
+    private val resolutions = listOf("screen720" to "Ajustada a la pantalla, 720 líneas (sin bordes negros)", "screen900" to "Ajustada a la pantalla, 900 líneas", "screen1080" to "Ajustada a la pantalla, 1080 líneas (más nítido, más GPU)", "800x450" to "800 × 450 16:9 (original, más rápido; bordes negros)", "1280x720" to "1280 × 720 16:9 (bordes negros)", "1600x900" to "1600 × 900 16:9 (bordes negros)", "1920x1080" to "1920 × 1080 16:9 (bordes negros)")
     private fun chooseResolution() {
         val current = resolutions.indexOfFirst { it.first == options.resolution }.coerceAtLeast(0)
         AlertDialog.Builder(this).setTitle(tr("Resolución interna"))
