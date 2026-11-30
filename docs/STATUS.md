@@ -1,5 +1,12 @@
 # Estado del proyecto
 
+## Actualización 2026-11-30 (rendimiento de la misión 2 y controles)
+
+- **Rendimiento medido en el S25, misión 2 (C1-1), mismo punto con ~615 dibujos por fotograma:** antes 21–25 fps, con 27–31 ms por fotograma en llamadas GL, casi todo en subir vértices con `glBufferData` (~45 µs por dibujo). Ahora 55–56 fps: las llamadas GL bajan a 1,9 ms gracias a un grupo de 4096 búferes en rotación con `glBufferSubData` (un búfer circular único con `glBufferSubData` o mapeo sin sincronizar hacía esperar a Adreno: 2,4 fps; los arrays en memoria del cliente eran más lentos). Caché de estado, uniformes y parámetros de textura (0,1 ms por fotograma). El código recompilado pasa a `-O2`. El cuello de botella restante es el propio juego (~16 ms por fotograma). El registro `frame rate:` desglosa juego / GL / presentación.
+- **Personajes negros (sin confirmar que fuera la causa):** el sombreador podía producir NaN en `pow(0,0)` (brillo especular con brillo 0, foco con exponente 0), `normalize` de un vector nulo y la niebla lineal con inicio = fin; en Adreno un NaN pinta el vértice de negro. Corregido y comprobado con `tools/check_shaders.py` (glslc del NDK); **no se ha visto todavía en el teléfono** si desaparecen los personajes negros.
+- **Controles:** etiquetas bajo cada botón, Inventario en pantalla por defecto, ▲▼ para elegir la acción mientras se mantiene ACCIÓN, avisos al mantener ACCIÓN o INVENTARIO y un botón «?» con ayuda para avanzar. Compilado y con pruebas unitarias; la ayuda y los ▲▼ sin probar en el teléfono.
+- Capa GL: rutas rápidas para arrays float y colores en bytes y sin `malloc` por dibujo (PC: 0 errores GL en la misión 2; sin medir en el teléfono).
+
 ## Actualización 2026-11-24 (pulido con el S25 conectado)
 
 Todo lo siguiente se **probó en el S25 (Adreno 830)** salvo lo marcado:
