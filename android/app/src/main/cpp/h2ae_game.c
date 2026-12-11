@@ -292,7 +292,7 @@ Java_com_h2ae_android_NativeBridge_graphicsInfo(JNIEnv *env, jobject thiz)
 JNIEXPORT void JNICALL Java_com_h2ae_android_NativeBridge_inputKey(JNIEnv *e, jobject t, jint dik, jboolean down)
 {
     (void)e; (void)t;
-    h2_input_key((unsigned)dik, down);
+    if (!h2_input_key((unsigned)dik, down)) return;    /* the touch layer re-sends held/released keys: only changes count */
     /* Windows delivers a key to the window as a message as well as to DirectInput: some game code (skipping a
      * cutscene, menus) listens to the message. Same virtual key and scan code the real keyboard would give. */
     unsigned vk = h2_input_dik_to_vk((unsigned)dik), scan = (unsigned)dik & 0x7Fu, ext = ((unsigned)dik & 0x80u) ? 1u : 0u;

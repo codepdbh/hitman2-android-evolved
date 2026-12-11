@@ -57,11 +57,12 @@ unsigned h2_input_dik_to_vk(unsigned dik)
     }
 }
 
-void h2_input_key(unsigned dik, int down)
+int h2_input_key(unsigned dik, int down)
 {
-    if (dik > 255) return;
+    if (dik > 255) return 0;
     lock();
-    if (((g_dik[dik] & 0x80) != 0) != (down != 0)) {
+    int changed = ((g_dik[dik] & 0x80) != 0) != (down != 0);
+    if (changed) {
         unsigned vk = h2_input_dik_to_vk(dik);
         g_dik[dik] = down ? 0x80 : 0;
         if (vk) {
@@ -71,6 +72,7 @@ void h2_input_key(unsigned dik, int down)
         push(0, dik, down ? 0x80 : 0);
     }
     unlock();
+    return changed;
 }
 
 void h2_input_mouse_move(int dx, int dy)

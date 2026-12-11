@@ -4,7 +4,7 @@ Port experimental nativo ARM64 de **Hitman 2: Silent Assassin** (PC, 2002, motor
 
 **Estado: Parcial / preview — 24 de noviembre de 2026.** El juego arranca, muestra el menú principal y la primera misión (el tutorial del cobertizo) con gráficos, audio, controles táctiles y mando, **comprobado en dos teléfonos**: Samsung Galaxy S25 Ultra (Adreno 830, 120 fps estables) y Xiaomi Redmi Note 8 (Adreno 610, 52–60 fps según la resolución). No se ha validado el juego completo: faltan guardar/cargar de extremo a extremo, el resto de misiones y probar el mando con un mando real.
 
-**[Descargar APK v0.3.0-preview.1](https://github.com/codepdbh/hitman2-android-evolved/releases/tag/v0.3.0-preview.1)** · [Todas las releases](https://github.com/codepdbh/hitman2-android-evolved/releases) · [Estado y evidencia](docs/STATUS.md) · [Qué seguirá mejorando](#qué-seguirá-mejorando)
+**[Descargar APK v0.4.0-preview.1](https://github.com/codepdbh/hitman2-android-evolved/releases/tag/v0.4.0-preview.1)** · [Todas las releases](https://github.com/codepdbh/hitman2-android-evolved/releases) · [Estado y evidencia](docs/STATUS.md) · [Qué seguirá mejorando](#qué-seguirá-mejorando)
 
 ## Antes de empezar
 
@@ -35,7 +35,7 @@ Puedes comparar los tuyos en PowerShell con `Get-FileHash -Algorithm SHA256 -Lit
 
 ### 1. Instala el APK
 
-1. Abre la [release](https://github.com/codepdbh/hitman2-android-evolved/releases/tag/v0.3.0-preview.1) y descarga el archivo `Hitman2-AndroidEvolved-v0.3.0-preview.1-arm64.apk` de **Assets**. Los archivos «Source code» son el código fuente, no la app.
+1. Abre la [release](https://github.com/codepdbh/hitman2-android-evolved/releases/tag/v0.4.0-preview.1) y descarga el archivo `Hitman2-AndroidEvolved-v0.4.0-preview.1-arm64.apk` de **Assets**. Los archivos «Source code» son el código fuente, no la app.
 2. Abre el APK en el teléfono. Si Android lo solicita, permite instalar aplicaciones desde el navegador o gestor de archivos que estés usando.
 3. Si ya tienes una compilación anterior firmada con la misma clave, instala encima para conservar los datos. **Desinstalar borra el perfil privado y las partidas de la app.**
 
@@ -117,7 +117,7 @@ Es opcional; la transferencia USB anterior no necesita depuración USB. Si ya ti
 ```powershell
 $gameCopy = 'C:\Juegos\Hitman 2 Silent Assassin'
 adb devices
-adb install -r '.\Hitman2-AndroidEvolved-v0.3.0-preview.1-arm64.apk'
+adb install -r '.\Hitman2-AndroidEvolved-v0.4.0-preview.1-arm64.apk'
 adb shell mkdir -p /sdcard/h2androidevolved
 adb push "$gameCopy\hitman2.exe" "$gameCopy\RenderOpenGL.dll" "$gameCopy\Hitman2.ini" "$gameCopy\keyboard.cfg" "$gameCopy\streams.wav" /sdcard/h2androidevolved/
 adb push "$gameCopy\Scenes" /sdcard/h2androidevolved/

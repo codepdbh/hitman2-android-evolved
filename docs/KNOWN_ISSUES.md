@@ -1,5 +1,12 @@
 # Problemas conocidos y bloqueos
 
+## Personajes y objetos en negro (issue #1, 2026-12-11)
+
+- **Síntoma:** todo lo iluminado en tiempo real sale negro (reportado en Mali-G57; visto antes en Adreno 830). El escenario con luz precalculada se ve bien.
+- **Medido** (backend nulo, misión C1-1, 400 fotogramas, línea `LIGHTCHECK`): todos los dibujos iluminados usan `shininess = 0` y material especular negro; ninguna luz con dirección o atenuación nula. La causa probable es `pow(x, 0)` en el brillo especular, indefinido en GLSL cuando x = 0.
+- **Corregido:** el brillo no se calcula cuando su peso es cero, y `pow`/`normalize`/divisiones están protegidos.
+- **Parcial:** comprobado en Adreno 830 (S25) con las protecciones; **sin comprobar en Mali** ni en el teléfono con el último cambio.
+
 ## Imports de sistema completados (2026-11-24)
 
 - `tools/missing_imports.py`: **0 imports sin función nativa** en `hitman2.exe` y `RenderOpenGL.dll` (KERNEL32 106/106 y 51/51). Que exista la función no significa que su semántica sea completa:

@@ -37,7 +37,7 @@ enum {
 typedef struct { uint32_t offset, data, time_ms, sequence; } H2InputEvent;   /* DIDEVICEOBJECTDATA fields */
 
 /* ---- feeders (sources) ---- */
-void h2_input_key(unsigned dik, int down);
+int h2_input_key(unsigned dik, int down);                         /* 1 if the key changed state */
 void h2_input_mouse_move(int dx, int dy);             /* relative motion (camera) */
 void h2_input_mouse_button(unsigned index, int down); /* 0 left, 1 right, 2 middle, 3.. extra */
 void h2_input_mouse_wheel(int dz);

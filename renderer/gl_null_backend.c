@@ -7,6 +7,7 @@
  * its capabilities are the ones the GL layer needs to run (2048-pixel
  * textures, 24-bit depth, 8-bit stencil), not a measurement of any hardware.
  */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -33,8 +34,37 @@ static void note_draw(const H2GLState *s, H2GLPrim p, unsigned nv)
     if (g_ncombos < 256) { memcpy(g_combos[g_ncombos].key, k, strlen(k) + 1); g_combos[g_ncombos].draws = 1; g_combos[g_ncombos].verts = nv; g_ncombos++; }
 }
 
+/* Lighting inputs for which GLSL leaves the result undefined (NaN on real GPUs, which paints the vertex black) while
+ * fixed-function GL still gives a colour. Counted on the lit draws the game really makes. */
+static struct { unsigned long long lit, dir_zero, att_zero, spot_zero, shin_zero, nrm_zero, nonfinite; } g_lc;
+
+static int zero3(const float *v) { return v[0] == 0 && v[1] == 0 && v[2] == 0; }
+static int finite_n(const float *v, int n) { for (int i = 0; i < n; i++) if (!isfinite(v[i])) return 0; return 1; }
+
+static void note_lighting(const H2GLState *s, const H2GLVertex *v, unsigned nv)
+{
+    if (!s->lighting) return;
+    g_lc.lit++;
+    int dir = 0, att = 0, spot = 0, bad = !finite_n(s->modelview.m, 16) || !finite_n(&s->material_front.shininess, 1);
+    for (int i = 0; i < H2GL_MAX_LIGHTS; i++) {
+        if (!s->light_enabled[i]) continue;
+        const H2GLLight *l = &s->light[i];
+        if (l->position[3] == 0 && zero3(l->position)) dir = 1;
+        if (l->position[3] != 0 && l->att_const == 0 && l->att_linear == 0 && l->att_quad == 0) att = 1;
+        if (l->spot_cutoff != 180 && zero3(l->spot_dir)) spot = 1;
+        bad |= !finite_n(l->position, 4) || !finite_n(l->diffuse, 4) || !finite_n(l->ambient, 4) || !finite_n(l->specular, 4);
+    }
+    unsigned zn = 0;
+    for (unsigned i = 0; i < nv; i++) { if (zero3(v[i].normal)) zn++; bad |= !finite_n(v[i].normal, 3); }
+    g_lc.dir_zero += dir; g_lc.att_zero += att; g_lc.spot_zero += spot; g_lc.nonfinite += bad;
+    g_lc.shin_zero += s->material_front.shininess == 0;
+    g_lc.nrm_zero += zn != 0;
+}
+
 void h2_gl_null_report(void)
 {
+    printf("  LIGHTCHECK lit draws %llu | with: zero directional light %llu, zero attenuation %llu, zero spot direction %llu, shininess 0 %llu, zero normals %llu, non-finite input %llu%c",
+           g_lc.lit, g_lc.dir_zero, g_lc.att_zero, g_lc.spot_zero, g_lc.shin_zero, g_lc.nrm_zero, g_lc.nonfinite, 10);
     for (unsigned pass = 0; pass < 18 && pass < g_ncombos; pass++) {      /* top 18 by draw count */
         unsigned best = pass;
         for (unsigned i = pass + 1; i < g_ncombos; i++) if (g_combos[i].draws > g_combos[best].draws) best = i;
@@ -57,7 +87,7 @@ static void nb_tex_subimage(uint32_t t, int l, int x, int y, int w, int h, const
 static void nb_tex_param(uint32_t t, uint32_t p, uint32_t v) { (void)t; (void)p; (void)v; }
 static void nb_tex_delete(uint32_t t) { (void)t; }
 static void nb_draw(const H2GLState *s, H2GLPrim p, const H2GLVertex *v, unsigned nv, const uint32_t *idx, unsigned ni)
-{ (void)v; (void)idx; (void)ni; note_draw(s, p, nv); }
+{ (void)idx; (void)ni; note_draw(s, p, nv); note_lighting(s, v, nv); }
 static void nb_draw_pixels(const H2GLState *s, int x, int y, int w, int h, const uint8_t *p)
 { (void)s; (void)x; (void)y; (void)w; (void)h; (void)p; }
 static int  nb_read_pixels(int x, int y, int w, int h, uint8_t *p) { (void)x; (void)y; (void)w; (void)h; (void)p; return 0; }
