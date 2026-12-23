@@ -164,9 +164,13 @@ static int pick_next(void)
     }
 }
 
+static uint64_t g_st_reschedules, g_st_switches;
+void h2_thread_stats(uint64_t *reschedules, uint64_t *switches) { *reschedules = g_st_reschedules; *switches = g_st_switches; }
+
 static void transfer_to(int next)
 {
     int me = g_cur;
+    g_st_switches++;
     g_cur = next;
     if (!g_th[next].host_started) {
         g_th[next].host_started = 1;
@@ -180,6 +184,7 @@ static void transfer_to(int next)
 static void reschedule(void)
 {
     int me = g_cur, next = pick_next();
+    g_st_reschedules++;
     if (next == me) return;
     transfer_to(next);
     baton_wait(&g_th[me].go);

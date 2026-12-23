@@ -75,14 +75,21 @@ static uint32_t g_chunk_cur, g_chunk_end;
 
 static uint32_t round16(uint32_t n) { return (n + 15u) & ~15u; }
 
+/* Counters for h2_alloc_stats(): what the guest's allocation pattern costs. */
+static uint64_t g_st_allocs, g_st_frees, g_st_walk, g_st_hits;
+static uint32_t g_st_live, g_st_peak_live;
+
 uint32_t h2_heap_alloc(uint32_t size, int zero)
 {
     if (size > 0x40000000u) return 0;
     uint32_t need = round16(size ? size : 1);
     uint32_t block = 0;
     FreeNode **list = need / 16 <= CLASSES ? &g_free_small[need / 16] : &g_free_large;
-    for (FreeNode **p = list; *p; p = &(*p)->next)
-        if ((*p)->size == need) { FreeNode *n = *p; block = n->addr; *p = n->next; free(n); break; }
+    g_st_allocs++;
+    for (FreeNode **p = list; *p; p = &(*p)->next) {
+        g_st_walk++;
+        if ((*p)->size == need) { FreeNode *n = *p; block = n->addr; *p = n->next; free(n); g_st_hits++; break; }
+    }
     if (!block) {
         if (need + HDR > CHUNK / 2) {                           /* big blocks get their own region */
             block = h2_virtual_alloc(need + HDR);
@@ -102,6 +109,7 @@ uint32_t h2_heap_alloc(uint32_t size, int zero)
      * guest reading memory it never wrote behaves the same on every run. */
     (void)zero;
     wr32(block, need); wr32(block + 4, TAG_LIVE);
+    g_st_live += need; if (g_st_live > g_st_peak_live) g_st_peak_live = g_st_live;
     memset(guest_ptr(block + HDR), 0, need);
     return block + HDR;
 }
@@ -122,6 +130,7 @@ int h2_heap_free(uint32_t addr)
     FreeNode *n = (FreeNode *)malloc(sizeof *n);
     if (!n) return -1;
     wr32(addr - 4, TAG_FREE);
+    g_st_frees++; g_st_live -= size;
     n->addr = addr - HDR; n->size = size;
     FreeNode **list = size / 16 <= CLASSES ? &g_free_small[size / 16] : &g_free_large;
     n->next = *list; *list = n;
@@ -157,4 +166,16 @@ uint32_t h2_os_strdup(const char *s)
     uint32_t len = (uint32_t)strlen(s) + 1, a = h2_os_alloc(len);
     memcpy(guest_ptr(a), s, len);
     return a;
+}
+
+void h2_alloc_stats(H2AllocStats *o)
+{
+    memset(o, 0, sizeof *o);
+    o->arena_used = g_region_next - H2_ARENA_BASE; o->arena_total = H2_ARENA_END - H2_ARENA_BASE;
+    o->regions = g_nregions;
+    for (unsigned i = 0; i < g_nregions; i++) o->region_bytes += g_regions[i].size;
+    for (unsigned c = 0; c <= CLASSES; c++) for (FreeNode *n = g_free_small[c]; n; n = n->next) { o->free_small_nodes++; o->free_bytes += n->size; }
+    for (FreeNode *n = g_free_large; n; n = n->next) { o->free_large_nodes++; o->free_bytes += n->size; if (n->size > o->largest_free) o->largest_free = n->size; }
+    o->allocs = g_st_allocs; o->frees = g_st_frees; o->list_steps = g_st_walk; o->reused = g_st_hits;
+    o->live_bytes = g_st_live; o->peak_live_bytes = g_st_peak_live;
 }

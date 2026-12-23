@@ -51,7 +51,8 @@ int  h2_import_defined(const char *dll, const char *name); /* is there a native 
 const char *h2_import_name_at(uint32_t guest_va);          /* "DLL!Name" of a thunk address, or NULL (valid until the next call) */
 void h2_imports_stats(unsigned *bound, unsigned *implemented);
 /* Call counts per bound import, for the boot report. Returns entries written. */
-typedef struct { const char *dll, *name; int implemented; uint64_t calls; } H2ImportStat;
+typedef struct { const char *dll, *name; int implemented; uint64_t calls, ns; } H2ImportStat;
+void h2_imports_set_profile(int on);                        /* time every import call (ns per import in the report) */
 size_t h2_imports_report(H2ImportStat *out, size_t max);
 /* When non-zero, every import call is logged (WIN32 category). */
 extern int g_h2_trace_imports;
@@ -90,6 +91,13 @@ uint64_t h2_host_monotonic_ns(void);
 uint32_t h2_heap_alloc(uint32_t size, int zero);           /* 0 on failure */
 uint32_t h2_heap_realloc(uint32_t addr, uint32_t size, int zero);
 int      h2_heap_free(uint32_t addr);
+void h2_thread_stats(uint64_t *reschedules, uint64_t *switches);   /* scheduling decisions, and the ones that changed thread */
+typedef struct {
+    uint32_t arena_used, arena_total, regions, region_bytes, free_small_nodes, free_large_nodes, largest_free;
+    uint64_t free_bytes, allocs, frees, list_steps, reused;
+    uint32_t live_bytes, peak_live_bytes;
+} H2AllocStats;
+void     h2_alloc_stats(H2AllocStats *out);                /* what the guest's allocation pattern has cost so far */
 uint32_t h2_heap_size(uint32_t addr);                      /* 0xFFFFFFFF if not a live block */
 /* Copy a host string into OS-owned guest memory; returns its guest address. */
 uint32_t h2_os_strdup(const char *s);

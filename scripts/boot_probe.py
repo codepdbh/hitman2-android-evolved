@@ -185,6 +185,7 @@ def main() -> int:
     ap.add_argument("--frames", type=int, default=0, help="stop after this many presented frames")
     ap.add_argument("--trace", action="store_true", help="log every import call")
     ap.add_argument("--calls", action="store_true", help="list imports called, with counts")
+    ap.add_argument("--profile", action="store_true", help="time every import call and report the costliest")
     ap.add_argument("--no-build", action="store_true")
     ap.add_argument("--scene", help="start in this scene instead of the logos, e.g. C0-1/C0-1__LOAD.gms")
     ap.add_argument("--shot", type=int, action="append", default=[], metavar="FRAME", help="(with --android) render with real GLES 3 and save this frame as a PNG")
@@ -203,7 +204,7 @@ def main() -> int:
     user.mkdir(parents=True, exist_ok=True)
     (user / "Hitman2.ini").write_bytes(write_profile_ini().read_bytes())
     cmd =([exe, GAME_EXE, "--budget", args.budget, "--user-root", OUT / "user"] + (["--frames", args.frames] if args.frames else [])
-           + [x for w in args.watch for x in ("--watch", w)] + [x for w in args.watch_ret for x in ("--watch-ret", w)] + [x for w in args.watch_mem for x in ("--watch-mem", w)] + (["--trace"] if args.trace else []) + (["--calls"] if args.calls else []))
+           + [x for w in args.watch for x in ("--watch", w)] + [x for w in args.watch_ret for x in ("--watch-ret", w)] + [x for w in args.watch_mem for x in ("--watch-mem", w)] + (["--trace"] if args.trace else []) + (["--calls"] if args.calls else []) + (["--profile"] if args.profile else []))
     try:
         r = worksafe.run(cmd, log_name="boot_probe", timeout=300, capture=True)
     except worksafe.WorkSafeError as ex:

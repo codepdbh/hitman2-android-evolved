@@ -114,7 +114,7 @@ int main(int argc, char **argv)
 {
     const char *path = 0, *user_root = "h2_user";
     uint64_t budget = 50000000ull;
-    int show_calls = 0, use_gles = 0;
+    int show_calls = 0, use_gles = 0, profile = 0;
     uint64_t shot_frame = 0; const char *shot_path = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--budget") && i + 1 < argc) budget = strtoull(argv[++i], 0, 0);
@@ -126,6 +126,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--trace")) g_h2_trace_imports = 1;
         else if (!strcmp(argv[i], "--calls")) show_calls = 1;
         else if (!strcmp(argv[i], "--gles")) use_gles = 1;
+        else if (!strcmp(argv[i], "--profile")) profile = 1;
         else if (!strcmp(argv[i], "--shot") && i + 2 < argc) { shot_frame = strtoull(argv[i + 1], 0, 0); shot_path = argv[i + 2]; i += 2; use_gles = 1; }
         else path = argv[i];
     }
@@ -184,11 +185,14 @@ int main(int argc, char **argv)
     push32(&cpu, 0xDEAD0000u);                       /* return address of the entry point (never used: it exits) */
 
     int returned = 0;
+    h2_imports_set_profile(profile);
+    uint64_t t_run0 = h2_host_monotonic_ns();
     if (setjmp(g_stop_jmp) == 0) {
         if (run_guarded(&cpu, img.entry) == 0) returned = 1;
     }
     if (returned) { g_reason = H2_STOP_EXIT; snprintf(g_message, sizeof g_message, "entry point returned, eax=%08X", cpu.eax); }
 
+    uint64_t t_run = h2_host_monotonic_ns() - t_run0;
     printf("\nstopped: %s\n  %s\n", reason_name(g_reason), g_message);
     printf("  cpu: eax=%08X ecx=%08X edx=%08X ebx=%08X esp=%08X ebp=%08X esi=%08X edi=%08X\n",
            cpu.eax, cpu.ecx, cpu.edx, cpu.ebx, cpu.esp, cpu.ebp, cpu.esi, cpu.edi);
@@ -222,12 +226,34 @@ int main(int argc, char **argv)
                (unsigned long long)gs.clears, (unsigned long long)gs.tex_uploads, (unsigned long long)gs.tex_bytes,
                gs.textures_live, (unsigned long long)gs.errors);
     }
+    {
+        H2AllocStats a; h2_alloc_stats(&a);
+        printf("  ALLOC: arena %u of %u MiB used | %u regions (%u MiB) | heap live %u KiB (peak %u KiB), free %llu KiB in %u small + %u large blocks (largest %u KiB) | %llu allocs, %llu frees, %llu reused, %.1f list steps per alloc\n",
+               a.arena_used >> 20, a.arena_total >> 20, a.regions, a.region_bytes >> 20, a.live_bytes >> 10, a.peak_live_bytes >> 10,
+               (unsigned long long)(a.free_bytes >> 10), a.free_small_nodes, a.free_large_nodes, a.largest_free >> 10,
+               (unsigned long long)a.allocs, (unsigned long long)a.frees, (unsigned long long)a.reused, a.allocs ? (double)a.list_steps / (double)a.allocs : 0.0);
+    }
+    { uint64_t r, w; h2_thread_stats(&r, &w); printf("  THREADS: %llu scheduling decisions, %llu thread switches\n", (unsigned long long)r, (unsigned long long)w); }
     h2_gl_null_report();
     static H2ImportStat st[2048];
     size_t ns = h2_imports_report(st, 2048);
     unsigned called = 0; uint64_t calls = 0;
     for (size_t i = 0; i < ns; i++) if (st[i].calls) { called++; calls += st[i].calls; }
     printf("  imports called: %u distinct, %llu calls\n", called, (unsigned long long)calls);
+    if (profile) {
+        uint64_t in_imports = 0;
+        for (size_t i = 0; i < ns; i++) in_imports += st[i].ns;
+        printf("  PROFILE: run %.0f ms, inside imports %.0f ms (%.0f%%); the rest is the game's own code and dispatch\n",
+               t_run / 1e6, in_imports / 1e6, t_run ? 100.0 * (double)in_imports / (double)t_run : 0.0);
+        for (int pass = 0; pass < 22; pass++) {
+            size_t best = 0; uint64_t bn = 0;
+            for (size_t i = 0; i < ns; i++) if (st[i].ns > bn) { bn = st[i].ns; best = i; }
+            if (!bn) break;
+            printf("    %8.1f ms %9llu calls %6.0f ns/call  %s!%s\n", bn / 1e6, (unsigned long long)st[best].calls,
+                   (double)bn / (double)st[best].calls, st[best].dll, st[best].name);
+            st[best].ns = 0;
+        }
+    }
     if (show_calls)
         for (size_t i = 0; i < ns; i++)
             if (st[i].calls) printf("    %8llu  %s!%s%s\n", (unsigned long long)st[i].calls, st[i].dll, st[i].name,

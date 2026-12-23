@@ -35,6 +35,8 @@ object NativeBridge {
     external fun setGameSurface(surface: android.view.Surface?): Boolean
     external fun gameStopMessage(): String?
     external fun setGraphicsProfile(profile: Int): Boolean
+    external fun setAnisotropy(level: Int): Boolean
+    external fun setMsaa(samples: Int): Boolean
     external fun graphicsInfo(): String
 
     // Input into the game's InputManager (DirectInput scan codes; mouse relative + absolute cursor in game pixels).

@@ -110,6 +110,10 @@ int h2_gles3_replace_native_window(void *anativewindow);
 int h2_gles3_present_error(void);
 /* Before init: 0 auto, 1 Mali, 2 Unisoc, 3 Adreno. Uses the system GLES driver. */
 int h2_gles3_set_profile(int profile);
+/* Before init: anisotropic filtering for mipmapped textures, 0 off or 2/4/8/16 (used only if the driver offers it). */
+int h2_gles3_set_anisotropy(int level);
+/* Before init: multisampling of the scene framebuffer, 0 off, 2 or 4 (default 4, capped by the driver). */
+int h2_gles3_set_msaa(int samples);
 void h2_gles3_description(char *out, unsigned capacity);
 int h2_gles3_cursor_probe(int *x, int *y);          /* last small draw of the last frame, in picture pixels; 0 if none */
 void h2_gles3_request_capture(const char *ppm_path, uint64_t frame);   /* write that presented frame as a PPM */

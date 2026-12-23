@@ -177,6 +177,10 @@ class MainActivity : Activity() {
                 heading("Gráficos y audio", "Audio, gráficos, subtítulos y clima se aplican al próximo arranque del motor.")
                 content.add(button("Perfil gráfico") { chooseGraphicsProfile() }, 12)
                 content.add(button("Resolución interna") { chooseResolution() }, 12)
+                content.add(button("Suavizado de bordes") { chooseMsaa() }, 12)
+                content.add(label(tr(msaaChoices.first { it.first == options.prefs.getInt("msaa", 4) }.second), 13f), 6)
+                content.add(button("Filtrado de texturas") { chooseAnisotropy() }, 12)
+                content.add(label(tr(anisotropyChoices.first { it.first == options.prefs.getInt("anisotropy", 0) }.second), 13f), 6)
                 content.add(label(options.resolution.replace("x", " × ") + if (options.resolution == "800x450") "  (original)" else "", 13f), 6)
                 val profile = options.prefs.getInt("graphics_profile", 0).coerceIn(0, 3)
                 content.add(label(tr(graphicsProfiles[profile]), 13f), 6)
@@ -249,6 +253,24 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle(tr("Resolución interna"))
             .setSingleChoiceItems(resolutions.map { tr(it.second) }.toTypedArray(), current) { dialog, which ->
                 options.prefs.edit().putString("resolution", resolutions[which].first).apply()
+                dialog.dismiss(); showTab(2)
+            }.setNegativeButton(tr("Cancelar"), null).show()
+    }
+    private val msaaChoices = listOf(0 to "Desactivado (más rápido)", 2 to "MSAA 2×", 4 to "MSAA 4× (recomendado)")
+    private fun chooseMsaa() {
+        val current = msaaChoices.indexOfFirst { it.first == options.prefs.getInt("msaa", 4) }.coerceAtLeast(0)
+        AlertDialog.Builder(this).setTitle(tr("Suavizado de bordes"))
+            .setSingleChoiceItems(msaaChoices.map { tr(it.second) }.toTypedArray(), current) { dialog, which ->
+                options.prefs.edit().putInt("msaa", msaaChoices[which].first).apply()
+                dialog.dismiss(); showTab(2)
+            }.setNegativeButton(tr("Cancelar"), null).show()
+    }
+    private val anisotropyChoices = listOf(0 to "Desactivado (más rápido)", 2 to "Anisotrópico 2×", 4 to "Anisotrópico 4× (suelo y paredes más nítidos)", 8 to "Anisotrópico 8×", 16 to "Anisotrópico 16× (más GPU)")
+    private fun chooseAnisotropy() {
+        val current = anisotropyChoices.indexOfFirst { it.first == options.prefs.getInt("anisotropy", 0) }.coerceAtLeast(0)
+        AlertDialog.Builder(this).setTitle(tr("Filtrado de texturas"))
+            .setSingleChoiceItems(anisotropyChoices.map { tr(it.second) }.toTypedArray(), current) { dialog, which ->
+                options.prefs.edit().putInt("anisotropy", anisotropyChoices[which].first).apply()
                 dialog.dismiss(); showTab(2)
             }.setNegativeButton(tr("Cancelar"), null).show()
     }

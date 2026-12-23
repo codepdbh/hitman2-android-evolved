@@ -61,8 +61,27 @@ static void note_lighting(const H2GLState *s, const H2GLVertex *v, unsigned nv)
     g_lc.nrm_zero += zn != 0;
 }
 
+/* What the game asks of its textures: which have a mip chain, which minification filter they ask for. */
+static unsigned char g_tlev[H2GL_MAX_TEXTURES]; static uint32_t g_tmin[H2GL_MAX_TEXTURES]; static int g_tw[H2GL_MAX_TEXTURES];
+static void texture_report(void)
+{
+    unsigned n = 0, chain = 0, base_only = 0, mip_filter_no_chain = 0, mip_filter_chain = 0, lin = 0, near = 0, unset = 0, big = 0;
+    for (unsigned t = 1; t < H2GL_MAX_TEXTURES; t++) {
+        if (!g_tlev[t]) continue;
+        n++; if (g_tlev[t] > 1) chain++; else base_only++;
+        if (g_tw[t] >= 256) big++;
+        uint32_t m = g_tmin[t];
+        int mip = m >= 0x2700 && m <= 0x2703;
+        if (mip) { if (g_tlev[t] > 1) mip_filter_chain++; else mip_filter_no_chain++; }
+        else if (m == 0x2601) lin++; else if (m == 0x2600) near++; else unset++;
+    }
+    printf("  TEXTURES: %u live | mip chain %u, base level only %u | min filter: mipmapped+chain %u, mipmapped without chain %u, LINEAR %u, NEAREST %u, never set %u | width >= 256: %u%c",
+           n, chain, base_only, mip_filter_chain, mip_filter_no_chain, lin, near, unset, big, 10);
+}
+
 void h2_gl_null_report(void)
 {
+    texture_report();
     printf("  LIGHTCHECK lit draws %llu | with: zero directional light %llu, zero attenuation %llu, zero spot direction %llu, shininess 0 %llu, zero normals %llu, non-finite input %llu%c",
            g_lc.lit, g_lc.dir_zero, g_lc.att_zero, g_lc.spot_zero, g_lc.shin_zero, g_lc.nrm_zero, g_lc.nonfinite, 10);
     for (unsigned pass = 0; pass < 18 && pass < g_ncombos; pass++) {      /* top 18 by draw count */
@@ -82,9 +101,11 @@ static void nb_present(void) { g_frames_presented++; }
 static void nb_flush(void) {}
 static void nb_clear(uint32_t mask, const float color[4], double depth, int stencil, const H2GLState *s)
 { (void)mask; (void)color; (void)depth; (void)stencil; (void)s; }
-static void nb_tex_image(uint32_t t, int l, int w, int h, const uint8_t *p) { (void)t; (void)l; (void)w; (void)h; (void)p; }
+/* What the game asks of its textures: which have a mip chain, which minification filter they ask for. */
+static void nb_tex_image(uint32_t t, int l, int w, int h, const uint8_t *p)
+{ (void)h; (void)p; if (t < H2GL_MAX_TEXTURES) { if (l < 8) g_tlev[t] |= (unsigned char)(1u << l); if (l == 0) g_tw[t] = w; } }
 static void nb_tex_subimage(uint32_t t, int l, int x, int y, int w, int h, const uint8_t *p) { (void)t; (void)l; (void)x; (void)y; (void)w; (void)h; (void)p; }
-static void nb_tex_param(uint32_t t, uint32_t p, uint32_t v) { (void)t; (void)p; (void)v; }
+static void nb_tex_param(uint32_t t, uint32_t p, uint32_t v) { if (p == 0x2801 && t < H2GL_MAX_TEXTURES) g_tmin[t] = v; }
 static void nb_tex_delete(uint32_t t) { (void)t; }
 static void nb_draw(const H2GLState *s, H2GLPrim p, const H2GLVertex *v, unsigned nv, const uint32_t *idx, unsigned ni)
 { (void)idx; (void)ni; note_draw(s, p, nv); note_lighting(s, v, nv); }

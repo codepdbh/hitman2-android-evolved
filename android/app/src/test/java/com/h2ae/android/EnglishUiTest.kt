@@ -16,6 +16,13 @@ class EnglishUiTest {
         assertEquals("Missing:\nScenes/MainMenu.ZIP", EnglishUi.translate("Faltan:\nScenes/MainMenu.ZIP"))
         assertEquals("/sdcard/h2androidevolved", EnglishUi.translate("/sdcard/h2androidevolved"))
     }
+    @Test fun translatesGraphicsQualityChoices() {
+        assertEquals("Edge smoothing", EnglishUi.translate("Suavizado de bordes"))
+        assertEquals("MSAA 4× (recommended)", EnglishUi.translate("MSAA 4× (recomendado)"))
+        assertEquals("Texture filtering", EnglishUi.translate("Filtrado de texturas"))
+        assertEquals("Off (faster)", EnglishUi.translate("Desactivado (más rápido)"))
+        assertEquals("Anisotropic 16× (more GPU)", EnglishUi.translate("Anisotrópico 16× (más GPU)"))
+    }
     @Test fun explainsMissingEnglishGameAssets() {
         val text = EnglishUi.translate("Tu copia contiene el juego en español. Para jugar en inglés hacen falta los datos ingleses; el selector no los incluye.")
         assertTrue(text.contains("requires English game data"))

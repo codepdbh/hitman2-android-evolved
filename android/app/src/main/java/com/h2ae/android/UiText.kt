@@ -13,6 +13,9 @@ internal object EnglishUi {
     private val words = mapOf(
         "Audio / GPU" to "Audio / GPU", "Gráficos y audio" to "Graphics and audio",
         "Audio, gráficos, subtítulos y clima se aplican al próximo arranque del motor." to "Audio, graphics, subtitles and weather apply at the next engine start.",
+        "Suavizado de bordes" to "Edge smoothing", "MSAA 2×" to "MSAA 2×", "MSAA 4× (recomendado)" to "MSAA 4× (recommended)",
+        "Filtrado de texturas" to "Texture filtering", "Desactivado (más rápido)" to "Off (faster)", "Anisotrópico 2×" to "Anisotropic 2×",
+        "Anisotrópico 4× (suelo y paredes más nítidos)" to "Anisotropic 4× (sharper floors and walls)", "Anisotrópico 8×" to "Anisotropic 8×", "Anisotrópico 16× (más GPU)" to "Anisotropic 16× (more GPU)",
         "Perfil gráfico" to "Graphics profile", "Automático (recomendado)" to "Automatic (recommended)",
         "Mali · compatibilidad de 24 bits" to "Mali · 24-bit compatibility", "Unisoc · compatibilidad de 16 bits" to "Unisoc · 16-bit compatibility",
         "Se usa el driver OpenGL ES de Android. Los perfiles Mali y Unisoc son experimentales; el modo de 16 bits puede reducir la precisión de profundidad." to "Uses the Android OpenGL ES driver. Mali and Unisoc profiles are experimental; 16-bit mode may reduce depth precision.",

@@ -10,7 +10,9 @@
 static const H2ImportDef *g_defs[MAX_DEFS];
 static size_t g_ndefs;
 
-typedef struct { char dll[32]; char name[96]; const H2ImportDef *def; uint64_t calls; } Bound;
+typedef struct { char dll[32]; char name[96]; const H2ImportDef *def; uint64_t calls, ns; } Bound;
+static int g_profile;
+void h2_imports_set_profile(int on) { g_profile = on; }
 static Bound g_bound[MAX_BOUND];
 static unsigned g_nbound;
 
@@ -43,7 +45,7 @@ uint32_t h2_import_bind(const char *dll, const char *name)
     Bound *b = &g_bound[g_nbound];
     snprintf(b->dll, sizeof b->dll, "%s", dll);
     snprintf(b->name, sizeof b->name, "%s", name);
-    b->def = 0; b->calls = 0;
+    b->def = 0; b->calls = 0; b->ns = 0;
     for (size_t k = 0; k < g_ndefs; k++)
         if (ieq(g_defs[k]->dll, dll) && strcmp(g_defs[k]->name, name) == 0) { b->def = g_defs[k]; break; }
     return H2_THUNK_BASE + (g_nbound++) * H2_THUNK_STRIDE;
@@ -79,7 +81,9 @@ int h2_import_dispatch(CPU *c, uint32_t va)
         h2_guest_stop(H2_STOP_UNIMPLEMENTED_IMPORT, "%s!%s is not implemented (called from guest %08X)",
                       b->dll, b->name, ret_addr);
     for (int i = 0; i < 16; i++) args[i] = rd32(c->esp + 4u + 4u * (uint32_t)i);
+    uint64_t t0 = g_profile ? h2_host_monotonic_ns() : 0;
     uint32_t r = b->def->fn(c, args);
+    if (g_profile) b->ns += h2_host_monotonic_ns() - t0;
     c->eax = r;
     if (g_h2_trace_imports)
         h2_log(H2_LOG_WIN32, H2_LVL_DEBUG, "%s(%08X, %08X, %08X, %08X) -> %08X   [from %08X]",
@@ -102,7 +106,7 @@ size_t h2_imports_report(H2ImportStat *out, size_t max)
     size_t n = 0;
     for (unsigned i = 0; i < g_nbound && n < max; i++) {
         out[n].dll = g_bound[i].dll; out[n].name = g_bound[i].name;
-        out[n].implemented = g_bound[i].def != 0; out[n].calls = g_bound[i].calls; n++;
+        out[n].implemented = g_bound[i].def != 0; out[n].calls = g_bound[i].calls; out[n].ns = g_bound[i].ns; n++;
     }
     return n;
 }

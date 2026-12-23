@@ -46,6 +46,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val sv = SurfaceView(this)
         intent?.getStringExtra("res")?.takeIf { Regex("\\d{3,4}x\\d{3,4}|screen\\d{3,4}").matches(it) }?.let { options.prefs.edit().putString("resolution", it).apply() }   // tests: --es res 1280x720
+        intent?.getIntExtra("aniso", -1)?.takeIf { it in 0..16 }?.let { options.prefs.edit().putInt("anisotropy", it).apply() }   // tests: --ei aniso 4
+        intent?.getIntExtra("msaa", -1)?.takeIf { it in 0..4 }?.let { options.prefs.edit().putInt("msaa", it).apply() }   // tests: --ei msaa 0
         val (resW, resH) = options.resolutionSize
         sv.holder.setFixedSize(resW, resH)
         sv.holder.addCallback(this)
@@ -113,6 +115,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             if (!NativeBridge.setGraphicsProfile(options.prefs.getInt("graphics_profile", 0))) {
                 showGameError("No se pudo aplicar el perfil gráfico. Cierra la app por completo y vuelve a abrirla."); return
             }
+            NativeBridge.setMsaa(options.prefs.getInt("msaa", 4))
+            NativeBridge.setAnisotropy(options.prefs.getInt("anisotropy", 0))   // optional: the engine ignores it if the driver has no support
             val ok = NativeBridge.startGame(holder.surface, gameDir.absolutePath, user.absolutePath)
             Log.i(TAG, "startGame -> $ok")
             if (!ok) showGameError("No se pudo iniciar el hilo del juego.")

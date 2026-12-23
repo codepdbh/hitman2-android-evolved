@@ -45,7 +45,7 @@ static GLuint g_cur_bound[2];                 /* texture-unit cache (see invalid
 static void active_unit(GLenum u);
 static void invalidate_gl_caches(void);
 static int g_state_valid;
-static uint32_t g_applied[H2GL_MAX_TEXTURES][4];     /* min, mag, wrap s, wrap t last set on each GL texture (0 = unknown) */
+static uint32_t g_applied[H2GL_MAX_TEXTURES][5];     /* min, mag, wrap s, wrap t, anisotropy last set on each GL texture (0 = unknown) */
 static void *g_native_window;
 static int g_w, g_h;
 static uint64_t g_frame;
@@ -79,6 +79,9 @@ static void note_small_draw(const H2GLState *s, const H2GLVertex *v, unsigned n)
 /* Position of the last small draw of the last presented frame, or -1,-1 if there was none. */
 int h2_gles3_cursor_probe(int *x, int *y) { *x = g_probe_x; *y = g_probe_y; return g_probe_x >= 0; }
 static int g_profile;
+static int g_msaa_req = 4;             /* launcher choice: 0 off, 2 or 4 samples on the scene framebuffer */
+static int g_aniso_req;            /* launcher choice: 0 off, else 2, 4, 8 or 16 */
+static float g_aniso_max = 1.0f; /* what the driver offers (1 = no anisotropic filtering) */
 static pthread_mutex_t g_info_lock = PTHREAD_MUTEX_INITIALIZER;
 static char g_info[768] = "GPU information available after starting the game.";
 
@@ -87,6 +90,8 @@ int h2_gles3_set_profile(int profile) {
     g_profile = profile;
     return 0;
 }
+int h2_gles3_set_msaa(int samples) { g_msaa_req = samples < 2 ? 0 : samples > 4 ? 4 : samples; return 0; }
+int h2_gles3_set_anisotropy(int level) { g_aniso_req = level < 2 ? 0 : level > 16 ? 16 : level; return 0; }
 void h2_gles3_description(char *out, unsigned capacity) {
     if (!capacity) return;
     pthread_mutex_lock(&g_info_lock);
@@ -382,6 +387,10 @@ static void bind_unit(int unit, uint32_t id)
     uint32_t want[4] = { mn, g_tex_mag[id], wrap_of(g_tex_wrap_s[id]), wrap_of(g_tex_wrap_t[id]) };
     static const GLenum pn[4] = { GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T };
     for (int k = 0; k < 4; k++) if (g_applied[id][k] != want[k]) { glTexParameteri(GL_TEXTURE_2D, pn[k], (GLint)want[k]); g_applied[id][k] = want[k]; }
+    /* Anisotropic filtering only helps (and only costs) on a mipmapped texture seen at a glancing angle. */
+    uint32_t an = 1;
+    if (g_aniso_req > 1 && g_aniso_max > 1.0f && mn >= 0x2700 && mn <= 0x2703) an = (uint32_t)(g_aniso_req < (int)g_aniso_max ? g_aniso_req : (int)g_aniso_max);
+    if ((g_applied[id][4] ? g_applied[id][4] : 1u) != an) { glTexParameterf(GL_TEXTURE_2D, 0x84FE /* TEXTURE_MAX_ANISOTROPY_EXT */, (GLfloat)an); g_applied[id][4] = an; }
 }
 
 /* ---------------- state ---------------- */
@@ -558,6 +567,18 @@ static int gb_init(int w, int h)
     H2_INFO(H2_LOG_GRAPHICS, "graphics profile %d: depth=%d stencil=%d max_texture=%d units=%d", g_profile, actual_depth, actual_stencil, max_texture, texture_units);
     if (g_native_window) eglSwapInterval(g_dpy, 1);         /* pace to the display: the game would otherwise run at hundreds of fps */
     log_driver_caps();
+    {   GLint n = 0, has = 0; glGetIntegerv(GL_NUM_EXTENSIONS, &n);
+        for (GLint i = 0; i < n && !has; i++) { const char *e = (const char *)glGetStringi(GL_EXTENSIONS, (GLuint)i); has = e && strcmp(e, "GL_EXT_texture_filter_anisotropic") == 0; }
+        g_aniso_max = 1.0f;
+        if (has) glGetFloatv(0x84FF /* MAX_TEXTURE_MAX_ANISOTROPY_EXT */, &g_aniso_max);
+        if (g_aniso_max < 1.0f) g_aniso_max = 1.0f;
+        H2_INFO(H2_LOG_GRAPHICS, "anisotropic filtering: driver offers up to %gx; requested %dx%s", (double)g_aniso_max, g_aniso_req,
+                g_aniso_req > 1 && g_aniso_max <= 1.0f ? " (not available on this driver)" : "");
+        pthread_mutex_lock(&g_info_lock);
+        { size_t used = strlen(g_info); snprintf(g_info + used, sizeof g_info - used, "%cAnisotropic filtering: %s (driver max %gx)", 10,
+                                                g_aniso_req > 1 && g_aniso_max > 1.0f ? (g_aniso_req >= 16 ? "16x" : g_aniso_req >= 8 ? "8x" : g_aniso_req >= 4 ? "4x" : "2x") : "off", (double)g_aniso_max); }
+        pthread_mutex_unlock(&g_info_lock);
+    }
     if (build_program() != 0) return -1;
     pthread_mutex_lock(&g_info_lock);
     { size_t used = strlen(g_info); snprintf(g_info + used, sizeof g_info - used, "%cShader variant %d%s", 10, g_shader_variant, g_shader_variant == 2 ? " (reduced)" : ""); }
@@ -671,7 +692,7 @@ static void create_scene_fbo(int w, int h)
 {
     GLint max_samples = 0;
     glGetIntegerv(GL_MAX_SAMPLES, &max_samples);
-    int samples = max_samples >= 4 ? 4 : max_samples;
+    int samples = g_msaa_req < max_samples ? g_msaa_req : max_samples;      /* 0 = a plain single-sample framebuffer */
     glGenFramebuffers(1, &g_scene_fbo); glGenRenderbuffers(1, &g_scene_color); glGenRenderbuffers(1, &g_scene_depth);
     glBindRenderbuffer(GL_RENDERBUFFER, g_scene_color);
     glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, w, h);
@@ -699,7 +720,7 @@ static void create_scene_fbo(int w, int h)
     }
     glBindFramebuffer(GL_FRAMEBUFFER, g_scene_fbo);
     g_use_fbo = 1;
-    H2_INFO(H2_LOG_GRAPHICS, "scene framebuffer %dx%d, %dx multisampled, resolved through the gamma ramp", w, h, samples);
+    H2_INFO(H2_LOG_GRAPHICS, "scene framebuffer %dx%d, %s%d, resolved through the gamma ramp", w, h, samples ? "multisampled x" : "no multisampling, samples ", samples);
 }
 
 /* Resolve the multisampled scene and copy it to the screen through the ramp. Leaves the scene framebuffer bound. */

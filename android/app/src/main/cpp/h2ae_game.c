@@ -277,6 +277,20 @@ Java_com_h2ae_android_NativeBridge_setGraphicsProfile(JNIEnv *env, jobject thiz,
     if (g_started) return JNI_FALSE;
     return h2_gles3_set_profile(profile) == 0 ? JNI_TRUE : JNI_FALSE;
 }
+JNIEXPORT jboolean JNICALL
+Java_com_h2ae_android_NativeBridge_setAnisotropy(JNIEnv *env, jobject thiz, jint level)
+{
+    (void)env; (void)thiz;
+    if (g_started) return JNI_FALSE;
+    return h2_gles3_set_anisotropy(level) == 0 ? JNI_TRUE : JNI_FALSE;
+}
+JNIEXPORT jboolean JNICALL
+Java_com_h2ae_android_NativeBridge_setMsaa(JNIEnv *env, jobject thiz, jint samples)
+{
+    (void)env; (void)thiz;
+    if (g_started) return JNI_FALSE;
+    return h2_gles3_set_msaa(samples) == 0 ? JNI_TRUE : JNI_FALSE;
+}
 JNIEXPORT jstring JNICALL
 Java_com_h2ae_android_NativeBridge_graphicsInfo(JNIEnv *env, jobject thiz)
 {

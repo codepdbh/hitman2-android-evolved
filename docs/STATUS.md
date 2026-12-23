@@ -211,3 +211,7 @@ nulo), no hay audio, ni lectura de escenas, ni controles táctiles: no es jugabl
 - **Parcial:** issue #1 (personajes negros). Brillo especular omitido cuando pesa cero; sin comprobar en Mali.
 - **Compilado:** las teclas sin cambio de estado ya no generan mensajes de ventana ni líneas de registro.
 - **Probado (PC, backend nulo):** misión C1-1, 400 fotogramas, 0 errores GL, con el nuevo recuento `LIGHTCHECK`.
+
+- **Compilado, no probado en dispositivo:** ajustes de suavizado (MSAA 0/2/4) y filtrado anisotrópico (0/2/4/8/16) en el launcher; el motor los aplica al arrancar y los registra en el log y en la información de GPU.
+- **Medido (PC, backend nulo, misión C1-1, 400 fotogramas):** el juego hace ~1180 asignaciones y usa 67 de 1280 MiB de arena: la memoria no es un problema en una carga de misión. 565 texturas, 355 con cadena de mipmaps, 251 con filtro mipmapeado: no hace falta generar mipmaps. Las llamadas de estado GL cuestan ~30 ns y `glDrawElements` ~2,2 µs (≈10 % del tiempo de ejecución); no hay un punto caliente barato en la capa de plataforma.
+- **Herramientas nuevas en `scripts/boot_probe.py`:** `--profile` (tiempo por función importada); el informe ahora incluye `ALLOC`, `THREADS`, `TEXTURES` y `LIGHTCHECK`.
