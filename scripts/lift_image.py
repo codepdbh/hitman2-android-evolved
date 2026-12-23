@@ -29,6 +29,7 @@ Runs at low priority with a bounded number of worker processes (worksafe).
 from __future__ import annotations
 
 import argparse
+import os
 import bisect
 import collections
 import concurrent.futures as cf
@@ -69,7 +70,7 @@ def _lift_chunk(job):
     """Worker: lift one chunk. Runs in a child process."""
     module, idx, funcs = job
     import pefile
-    import h2_lifter
+    import h2_lifter, flag_liveness
     exe = MODULES[module]
     pe = pefile.PE(str(exe), fast_load=True)
     base, size = pe.OPTIONAL_HEADER.ImageBase, pe.OPTIONAL_HEADER.SizeOfImage
@@ -80,7 +81,10 @@ def _lift_chunk(job):
     ok, errors = [], {}
     for addr, n in funcs:
         try:
-            parts.append(L.lift_function(read(addr, n), addr)); parts.append("")
+            body = L.lift_function(read(addr, n), addr)
+            if not os.environ.get("H2_NO_FLAG_OPT"):
+                body = flag_liveness.optimize_function(body)[0]   # drop dead flag stores
+            parts.append(body); parts.append("")
             ok.append(addr)
         except Exception as ex:
             errors[addr] = f"{type(ex).__name__}: {str(ex)[:160]}"

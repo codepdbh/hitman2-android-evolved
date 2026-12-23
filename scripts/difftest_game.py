@@ -39,6 +39,7 @@ import argparse
 import collections
 import datetime
 import json
+import os
 import random
 import shutil
 import struct
@@ -57,6 +58,8 @@ from unicorn import Uc, UcError, UC_ARCH_X86, UC_MODE_32, UC_HOOK_MEM_WRITE, UC_
 from unicorn import x86_const as X  # noqa: E402
 
 import worksafe                                 # noqa: E402
+sys.path.insert(0, str(ROOT / "recomp"))
+import flag_liveness                            # noqa: E402
 import toolchain                                # noqa: E402
 import gen_portable_cpu                         # noqa: E402
 sys.path.insert(0, str(ROOT / "recomp"))
@@ -189,7 +192,10 @@ def lift(img: Image, catalog: list, addrs: set):
     for a in sorted(addrs):
         f = by_addr[a]
         try:
-            chunks.append(L.lift_function(img.read(a, f["size"]), a)); chunks.append("")
+            body = L.lift_function(img.read(a, f["size"]), a)
+            if not os.environ.get("H2_NO_FLAG_OPT"):      # test what lift_image.py really emits
+                body = flag_liveness.optimize_function(body)[0]
+            chunks.append(body); chunks.append("")
             ok.append(a)
         except Exception as ex:                 # a lifter exception is a finding, keep going
             errors[a] = f"{type(ex).__name__}: {ex}"
