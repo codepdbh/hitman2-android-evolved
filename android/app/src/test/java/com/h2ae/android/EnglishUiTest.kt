@@ -23,6 +23,10 @@ class EnglishUiTest {
         assertEquals("Off (faster)", EnglishUi.translate("Desactivado (más rápido)"))
         assertEquals("Anisotropic 16× (more GPU)", EnglishUi.translate("Anisotrópico 16× (más GPU)"))
     }
+    @Test fun translatesFolderPicker() {
+        assertEquals("Browse for the game folder…", EnglishUi.translate("Buscar carpeta del juego…"))
+        assertEquals("Type the path by hand", EnglishUi.translate("Escribir la ruta a mano"))
+    }
     @Test fun explainsMissingEnglishGameAssets() {
         val text = EnglishUi.translate("Tu copia contiene el juego en español. Para jugar en inglés hacen falta los datos ingleses; el selector no los incluye.")
         assertTrue(text.contains("requires English game data"))

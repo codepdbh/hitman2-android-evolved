@@ -72,7 +72,7 @@ La ruta predeterminada en Android es:
 /sdcard/h2androidevolved
 ```
 
-Los archivos deben estar directamente ahí: evita una carpeta adicional como `h2androidevolved/Hitman 2 Silent Assassin/`. También puedes elegir una carpeta existente distinta desde **Sistema → Cambiar carpeta** en el launcher.
+Los archivos deben estar directamente ahí: evita una carpeta adicional como `h2androidevolved/Hitman 2 Silent Assassin/`. Si ya tienes el juego en otra carpeta del teléfono (memoria interna o tarjeta SD), no hace falta moverlo: en el launcher, **Sistema → Buscar carpeta del juego…** abre el selector de carpetas de Android. Puedes elegir la carpeta que contiene `hitman2.exe`, o su carpeta superior si solo hay una instalación dentro. Si prefieres, **Escribir la ruta a mano** sigue disponible.
 
 ### Dónde están esos archivos en tu PC
 

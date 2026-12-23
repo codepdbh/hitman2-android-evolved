@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.Gravity
 import android.view.InputDevice
@@ -204,7 +205,8 @@ class MainActivity : Activity() {
             3 -> {
                 heading("Tu instalación", "Usa tu propia copia del juego. El launcher no incluye ni descarga sus archivos.")
                 card("Carpeta de datos", options.gameDir.absolutePath)
-                content.add(button("Cambiar carpeta") { chooseFolder() }, 8)
+                content.add(button("Buscar carpeta del juego…") { browseFolder() }, 8)
+                content.add(button("Escribir la ruta a mano") { chooseFolder() }, 8)
                 content.add(button("Permiso de acceso a archivos") { requestStorage() }, 8)
                 content.add(button("Verificar archivos") { refreshStatus(); showTab(3) }, 8)
                 val missing = if (storageAllowed()) options.missingFiles() else emptyList()
@@ -284,6 +286,31 @@ class MainActivity : Activity() {
     private fun requestStorage() {
         if (Build.VERSION.SDK_INT >= 30) startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
         else Toast.makeText(this, "Acceso disponible en esta versión de Android.", Toast.LENGTH_LONG).show()
+    }
+    private val pickFolder = 4107
+    /** System folder picker: the user navigates to the game folder instead of typing its path. */
+    private fun browseFolder() {
+        if (!storageAllowed()) { Toast.makeText(this, tr("Primero autoriza el acceso a archivos."), Toast.LENGTH_LONG).show(); requestStorage(); return }
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+            if (Build.VERSION.SDK_INT >= 26) intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildTreeDocumentUri("com.android.externalstorage.documents", "primary:"))
+            @Suppress("DEPRECATION") startActivityForResult(intent, pickFolder)
+        } catch (e: Exception) {
+            Toast.makeText(this, tr("Este teléfono no tiene selector de carpetas. Escribe la ruta a mano."), Toast.LENGTH_LONG).show()
+        }
+    }
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != pickFolder || resultCode != Activity.RESULT_OK) return
+        val uri = data?.data ?: return
+        val path = try { GameFolder.pathFromTreeDocumentId(DocumentsContract.getTreeDocumentId(uri)) } catch (e: Exception) { null }
+        if (path == null) { Toast.makeText(this, tr("Esa ubicación no es una carpeta del teléfono. Elige una de la memoria interna o de la tarjeta SD."), Toast.LENGTH_LONG).show(); return }
+        val root = GameFolder.findGameRoot(File(path))
+        if (root == null) { Toast.makeText(this, tr("No se encontró hitman2.exe en esa carpeta. Elige la carpeta que contiene hitman2.exe y Scenes."), Toast.LENGTH_LONG).show(); return }
+        options.prefs.edit().putString("data_path", root.absolutePath).apply()
+        refreshStatus(); showTab(3)
+        Toast.makeText(this, tr("Carpeta del juego:") + " " + root.absolutePath, Toast.LENGTH_LONG).show()
     }
     private fun chooseFolder() {
         val field = EditText(this).apply { setText(options.gameDir.absolutePath); setSingleLine() }
