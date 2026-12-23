@@ -207,7 +207,7 @@ nulo), no hay audio, ni lectura de escenas, ni controles táctiles: no es jugabl
 
 ## Actualización 2026-12-11 (v0.4.0-preview.1)
 
-- **Compilado, no probado en dispositivo:** APK release 0.4.0-preview.1 (SHA-256 `2635659779bb377e29122645dd63d34582ddc02e418af38c7fac4ba59899f2b6`).
+- **Compilado, no probado en dispositivo:** APK release 0.4.0-preview.1 (SHA-256 `bd21d7cd3083a93276e61784f181f2f1ffe5eeddf8b42ef598f978ae81f33714`).
 - **Parcial:** issue #1 (personajes negros). Brillo especular omitido cuando pesa cero; sin comprobar en Mali.
 - **Compilado:** las teclas sin cambio de estado ya no generan mensajes de ventana ni líneas de registro.
 - **Probado (PC, backend nulo):** misión C1-1, 400 fotogramas, 0 errores GL, con el nuevo recuento `LIGHTCHECK`.
